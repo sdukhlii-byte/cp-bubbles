@@ -65,6 +65,7 @@ async function record(job,browser,url){
  return;
  }
  const tracks=playlist(mode,job.seed),video=path.join(work,'video.mp4');
+ if(!tracks.length)throw Error('Нет музыки в tracks');
  const N=Math.round(info.duration*fps);
  encoder=spawn('ffmpeg',['-v','error','-y','-f','image2pipe','-c:v','mjpeg','-framerate',String(fps),'-i','-','-c:v','libx264','-threads','3','-preset','fast','-crf','19','-maxrate','18M','-bufsize','32M','-pix_fmt','yuv420p',video],{stdio:['pipe','inherit','inherit']});
  const closed=once(encoder,'close');closed.catch(()=>{});
@@ -78,7 +79,7 @@ async function record(job,browser,url){
  encoder.stdin.end();if((await closed)[0]!==0)throw Error('ffmpeg failed');
  const tmp=path.join(work,'race');
  const music=mix(info,video,tmp,tracks,work);
- for(const suffix of ['silent',...music.map(t=>t.id)])fs.renameSync(tmp+'_'+suffix+'.mp4',base+'_'+suffix+'.mp4');
+ for(const suffix of music.map(t=>t.id))fs.renameSync(tmp+'_'+suffix+'.mp4',base+'_'+suffix+'.mp4');
  fs.writeFileSync(tmp+'.json',JSON.stringify({...info,scene:info.location,music,fps,frames:N},null,2));
  fs.renameSync(tmp+'.json',base+'.json');
  console.log('Saved',base);

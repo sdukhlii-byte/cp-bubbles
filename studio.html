@@ -21,20 +21,20 @@ video{width:100%;height:min(68vh,648px);display:block;object-fit:contain;backgro
 <main><header><b>COINPLAY　/　СТУДИЯ</b><a id="game" target="_blank" rel="noopener">Открыть гонку ↗</a></header>
 <section><div><h1>World Tour</h1><p>Вертикальные ролики из прошедших гонок<br>1080 × 1920　·　30 кадров/с</p>
 <label for="source">Источник гонок</label><select id="source"><option value="local">На этом Mac</option><option value="live">Публичный сервер</option></select><label for="location">Локация для ручной записи</label><select id="location"><option value="">Все локации</option></select><label for="race">Гонка</label><select id="race"></select><p id="note"></p>
-<label for="music">Саундтрек</label><select id="music"><option value="rotate">Чередовать треки</option><option value="all">Все треки отдельными файлами</option><option value="off">Без звука</option></select>
+<label for="music">Саундтрек для ручной записи</label><select id="music"><option value="rotate">Чередовать треки</option><option value="all">Все треки отдельными файлами</option></select>
 <button id="go">Создать ролик</button><div id="status" role="status"></div>
-<div id="autoBox"><b>Автоматическая запись</b><p>После каждого рендера студия ждёт выбранный интервал и ищет самый зрелищный заезд без ролика среди последних 60. Автозапись использует все локации.</p>
-<div class="row"><select aria-label="Интервал" id="every"><option value="300">5 минут</option><option value="900">15 минут</option><option value="3600">1 час</option><option value="21600">6 часов</option></select><button id="auto">Включить</button></div><p><small>MP4 сохраняются в out3d. Публикация отключена.</small></p></div></div>
+<div id="autoBox"><b>Автоматическая запись</b><p>Каждые 6 часов студия выбирает один заезд из последних 60 и сохраняет один MP4 с музыкой. Треки чередуются.</p>
+<div class="row"><button id="auto">Включить</button></div><p><small>MP4 сохраняются в out3d. Публикация отключена.</small></p></div></div>
 <div><video id="v" controls playsinline loop preload="auto"></video><div id="versions"></div><a id="save" download></a></div></section>
 <div id="history"></div></main>
 <script>
-const $=id=>document.getElementById(id),names={A:'DELOSound',B:'FreeMusicForVideo',C:'SolarFLEX',silent:'Без звука'};
+const $=id=>document.getElementById(id),names={A:'DELOSound',B:'FreeMusicForVideo',C:'SolarFLEX'};
 let state,shown,latest,started=false;
 function choose(row,id,t=0,play=false){
  const v=$('v'),f='race_live'+row.n+'_'+id+'.mp4';
  shown=row.n;v.src='/'+f;v.currentTime=t;if(play)v.play().catch(()=>{});
  $('save').href='/'+f;$('save').textContent='Скачать №'+row.n+' · '+names[id];
- $('versions').replaceChildren(...row.files.map(x=>{const b=document.createElement('button');b.textContent=x==='silent'?names[x]:x+' · '+names[x];b.className=x===id?'active':'';b.onclick=()=>choose(row,x,v.currentTime,true);return b}))
+ $('versions').replaceChildren(...row.files.map(x=>{const b=document.createElement('button');b.textContent=x+' · '+names[x];b.className=x===id?'active':'';b.onclick=()=>choose(row,x,v.currentTime,true);return b}))
 }
 function note(){
  const r=state.races.find(x=>x.n===+$('race').value);
@@ -45,7 +45,7 @@ $('location').onchange=()=>sync();
 async function sync(){
  const r=await fetch('/state');state=await r.json();const s=state;
  $('game').href=s.game;
- if(!started){s.tracks.forEach(x=>$('music').add(new Option(x+' · '+names[x],x)));$('music').value=s.music;$('every').value=s.every}
+ if(!started){s.tracks.forEach(x=>$('music').add(new Option(x+' · '+names[x],x)));$('music').value=s.music}
  const selected=$('race').value;
  const selectedPlace=$('location').value;
  const places=[...new Set(s.races.map(x=>x.location||'Tokyo Night'))].sort();
@@ -59,10 +59,10 @@ async function sync(){
  if(s.source==="local"&&(!place||place==="Tokyo Night"))options.push(new Option('Демо №148313 · BNB',148313));
  if(!started||document.activeElement!==$('race')){$('race').replaceChildren(...options);if(started&&options.some(x=>x.value===selected))$('race').value=selected}
  note();started=true;
- $('status').textContent=s.lastError||(s.active?'Запись №'+s.active.n+' · '+s.active.percent+'%':s.automatic?'Ожидание следующего заезда':s.races.length?'Готово к записи':'Ждём первую гонку.');
+ $('status').textContent=s.lastError||(s.active?'Запись №'+s.active.n+' · '+s.active.percent+'%':s.automatic?(s.next>Date.now()?'Следующая запись · '+new Date(s.next).toLocaleString('ru-RU',{hour:'2-digit',minute:'2-digit',day:'numeric',month:'short'}):'Ожидание следующего заезда'):s.races.length?'Готово к записи':'Ждём первую гонку.');
  $('auto').setAttribute('aria-pressed',s.automatic);$('auto').textContent=s.automatic?'Остановить после записи':'Включить';
  $('source').value=s.source;$('source').disabled=!!s.active||s.automatic;
- $('go').disabled=!!s.active||s.automatic||!options.length;$('every').disabled=$('music').disabled=s.automatic;
+ $('go').disabled=!!s.active||s.automatic||!options.length;$('music').disabled=s.automatic;
  const first=s.history[0];
  if(first&&first.files.length&&latest!==first.time&&(!shown||$('v').paused)){choose(first,first.files[0]);latest=first.time}
  if(!first)$('save').textContent='Здесь появится готовый ролик';
@@ -73,7 +73,7 @@ async function sync(){
  }))
 }
 async function post(route){
- const q=new URLSearchParams({source:$('source').value,music:$('music').value,n:$('race').value,on:state.automatic?'0':'1',seconds:$('every').value});
+ const q=new URLSearchParams({source:$('source').value,music:$('music').value,n:$('race').value,on:state.automatic?'0':'1'});
  const r=await fetch('/'+route+'?'+q,{method:'POST',headers:{'X-Studio':'1'}});
  if(!r.ok){alert((await r.json()).error);return}await sync()
 }

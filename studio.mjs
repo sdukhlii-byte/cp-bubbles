@@ -10,19 +10,20 @@ process.chdir(root);
 const port=Number(process.env.STUDIO_PORT||18764),host='127.0.0.1:'+port;
 const sources={local:'http://127.0.0.1:18763',live:process.env.RACE_URL||'https://cp-bubbles-production.up.railway.app'};
 let source='live', from=sources[source];
-let out=source==='live'?'out3d/live':'out3d';const ids=['A','B','C','silent'];
+let out=source==='live'?'out3d/live':'out3d';const ids=['A','B','C'];
 fs.mkdirSync(out,{recursive:true});
-let races=[],active=null,lastError='',automatic=false,music='rotate',every=300,next=0,refreshing=false,cursor=0;
+let races=[],active=null,lastError='',automatic=false,music='rotate',every=21600,next=0,refreshing=false,cursor=0;
 const tracks=playlist('all',0).map(t=>t.id);
 function history(){
  return fs.readdirSync(out).filter(f=>/^race_live\d+\.json$/.test(f)).map(f=>{
  const stem=f.slice(0,-5),m=JSON.parse(fs.readFileSync(path.join(out,f)));
  return {n:m.seed,location:m.location||m.scene||'Tokyo Night',win:m.winner,duration:m.duration,files:ids.filter(id=>fs.existsSync(path.join(out,stem+'_'+id+'.mp4'))),time:fs.statSync(path.join(out,f)).mtimeMs}
- }).sort((a,b)=>b.time-a.time)
+ }).filter(v=>v.files.length).sort((a,b)=>b.time-a.time)
 }
 function render(n,mode){
  if(active)throw Error('Запись уже идёт');
- if(!['rotate','off','all',...tracks].includes(mode))throw Error('Трек недоступен');
+ if(!tracks.length)throw Error('Нет музыки в tracks');
+ if(!['rotate','all',...tracks].includes(mode))throw Error('Трек недоступен');
  const race=n===148313&&source==='local'?JSON.parse(fs.readFileSync('replay148313.json')):races.find(r=>r.n===n);
  if(!race)throw Error('Гонка недоступна');
  const stat=fs.statfsSync(out);
@@ -35,7 +36,7 @@ function render(n,mode){
  let errors='';
  child.stderr.on('data',b=>{errors=(errors+b).slice(-2000);process.stderr.write(b)});
  child.stdout.on('data',b=>{process.stdout.write(b);let m=String(b).match(/(\d+)\/(\d+)/);if(m)active.percent=Math.round(100*m[1]/m[2])});
- child.on('close',code=>{if(code!==0)lastError=errors.slice(0,350)||'Запись прервана';active=null;next=Date.now()+every*1000});
+ child.on('close',code=>{if(code!==0)lastError=errors.slice(0,350)||'Запись прервана';active=null});
 }
 async function refresh(){
  if(refreshing)return;
@@ -59,18 +60,31 @@ async function refresh(){
  const candidates=races.filter(x=>!done.has(x.n));
  const last=recent.slice(0,3).map(v=>v.location);
  const best=candidates.find(x=>!last.includes(x.location))||candidates[0];
- if(best){next=Date.now()+every*1000;render(best.n,music)}
+ if(best){
+   if(!tracks.length)throw Error('Нет музыки в tracks');
+   render(best.n,'rotate');
+   next=Date.now()+every*1000;
+   saveSchedule();
+ }
  }
  }catch(e){lastError='Нет соединения с игрой или ошибка записи. '+e.message}
  finally{refreshing=false}
 }
-// Resume an existing recording schedule only on explicit request.
-if(process.env.STUDIO_RESUME_SECONDS){
- every=Math.min(86400,Math.max(60,Number(process.env.STUDIO_RESUME_SECONDS)||300));
+const schedule='out3d/.world-tour-schedule.json';
+function saveSchedule(){
+ fs.writeFileSync(schedule+'.tmp',JSON.stringify({automatic,next,cursor,every,source}));
+ fs.renameSync(schedule+'.tmp',schedule);
+}
+if(fs.existsSync(schedule)){
+ const saved=JSON.parse(fs.readFileSync(schedule));
+ if(saved.automatic&&saved.source===source){
+   automatic=true;next=saved.next;cursor=saved.cursor;every=saved.every;
+ }
+}else if(process.env.STUDIO_RESUME_SECONDS){
  const recent=history()[0];
  next=(recent?.time||Date.now())+every*1000;
  cursor=tracks.length?(tracks.indexOf(recent?.files[0])+1)%tracks.length:0;
- automatic=true;
+ automatic=true;saveSchedule();
 }
 setInterval(refresh,8000);refresh();
 const server=http.createServer((req,res)=>{
@@ -90,13 +104,15 @@ const server=http.createServer((req,res)=>{
  fs.mkdirSync(out,{recursive:true});races=[];lastError='';refresh();
  }else if(p==='/render')render(Number(u.searchParams.get('n')),mode);
  else if(p==='/auto'){
- automatic=u.searchParams.get('on')==='1';music=mode;every=Math.min(86400,Math.max(60,Number(u.searchParams.get('seconds'))||300));next=0;
+ const enable=u.searchParams.get('on')==='1';
+ if(enable&&!tracks.length)throw Error('Нет музыки в tracks');
+ if(enable!==automatic){automatic=enable;music='rotate';every=21600;next=0;saveSchedule()}
  refresh()
  }else return send(404,{});
  return send(200,{ok:true})
  }
  if(p==='/')return send(200,fs.readFileSync('studio.html'),'text/html; charset=utf-8');
- if(p==='/state')return send(200,{source,races,active,lastError,automatic,music,every,tracks,history:history().slice(0,40),game:new URL('/race.html',from).href});
+ if(p==='/state')return send(200,{source,races,active,lastError,automatic,music,every,next,tracks,history:history().slice(0,40),game:new URL('/race.html',from).href});
  if(/^\/race_live\d+_(A|B|C|silent)\.mp4$/.test(p)){
  const file=path.join(out,p.slice(1)),len=fs.statSync(file).size;
  const m=/^bytes=(\d+)-(\d*)$/.exec(req.headers.range||''),start=m?+m[1]:0,end=m&&m[2]?Math.min(+m[2],len-1):len-1;

@@ -14,9 +14,9 @@ export function playlist(mode,seed){
  const file=files.find(f=>f.endsWith(num+'.mp3'));
  return file&&{id,artist,num,drop,kicks,file:path.join(dir,file)}
  }).filter(Boolean);
- if(mode==='off')return [];
+
  if(mode==='all'||mode==='rotate'){
- if(!available.length){console.warn('No MP3s in tracks. Silent output.');return []}
+ if(!available.length)return [];
  return mode==='all'?available:[available[Math.abs(seed)%available.length]];
  }
  const track=available.find(x=>x.id===mode.toUpperCase());
@@ -26,7 +26,7 @@ export function playlist(mode,seed){
 function ff(...args){execFileSync('ffmpeg',['-hide_banner','-v','error','-y',...args],{stdio:['ignore','ignore','inherit']})}
 export function mix(info,video,base,tracks,work){
  const mux=(sound,file)=>ff('-i',video,'-i',sound,'-map','0:v','-map','1:a','-c:v','copy','-c:a','aac','-b:a','224k','-movflags','+faststart',file);
- fs.copyFileSync(video,base+'_silent.mp4');
+ if(!tracks.length)throw Error('Нет музыки в tracks');
  const result=[];
  for(const {id,artist,num,drop,kicks,file} of tracks){
  const {duration,finish,raceStart}=info,span=finish-raceStart;
