@@ -31,16 +31,24 @@ function schedule(){
  const now=Date.now(), slot=first+Math.max(0,Math.floor((now-first)/interval))*interval;
  return files().some(x=>x.startsWith(slot+'-'))?slot+interval:slot;
 }
+const requestFile=root+'/.manual';
+function pending(){
+ if(!fs.existsSync(requestFile))return 0;
+ const t=Number(fs.readFileSync(requestFile,'utf8'));
+ if(files().some(f=>f.startsWith(t+'-'))){fs.unlinkSync(requestFile);return 0}
+ return t;
+}
 async function tick(){
  if(busy||Date.now()<retry||playlist('all',0).length!==3)return;
- const slot=schedule(), test=slot>Date.now();
+ const next=schedule(), manual=next>Date.now()?pending():0;
+ const slot=manual||next, test=!manual&&slot>Date.now();
  if(test&&probe)return;
  busy=true;
  const tmp=root+'/.render';
  try{
   if(free()<250)throw Error('Insufficient volume space');
   fs.rmSync(tmp,{force:true,recursive:true});fs.mkdirSync(tmp);
-  const track='BCA'[((slot-first)/interval)%3];
+  const track=manual?'C':'BCA'[((slot-first)/interval)%3];
   status=test?'test':'render';
   const args=['record3d.mjs','--from',game,'--best','1','--music',track,'--out',tmp];
   if(test)args.push('--stills','1,10,-1');
@@ -55,6 +63,7 @@ async function tick(){
    if(!file)throw Error('No completed race');
    await run('node',['verify-output.mjs',tmp+'/'+file.slice(0,-6)]);
    fs.renameSync(tmp+'/'+file,root+'/'+slot+'-'+file);
+   if(manual)pending();
   }
   fs.rmSync(tmp,{recursive:true,force:true});probe=true;status='ready';retry=0;
   console.log(test?'WebGL + AAC test passed':'Saved '+slot);
@@ -74,7 +83,14 @@ http.createServer(async(req,res)=>{
   if(req.method==='GET'&&path==='/')return send(200,page,'text/html');
   const auth=req.headers.authorization||'';
   if(!auth.startsWith('Bearer ')||!timingSafeEqual(hash(auth.slice(7)),key))return send(401);
-  if(req.method==='GET'&&path==='/state')return send(200,JSON.stringify({next:schedule(),status,probe,retry,tracks:playlist('all',0).map(x=>x.id),free:free(),files:files()}),'application/json');
+  if(req.method==='POST'&&path==='/render'){
+   const t=Date.now();
+   if(busy||pending()||schedule()<=t||playlist('all',0).length!==3)return send(409);
+   if(free()<250)return send(507);
+   fs.writeFileSync(requestFile+'.tmp',String(t));fs.renameSync(requestFile+'.tmp',requestFile);
+   retry=0;tick();return send(202,String(t));
+  }
+  if(req.method==='GET'&&path==='/state')return send(200,JSON.stringify({next:schedule(),manual:pending(),status,probe,retry,tracks:playlist('all',0).map(x=>x.id),free:free(),files:files()}),'application/json');
   if(req.method==='POST'&&/^\/track\/[ABC]$/.test(path)){
    const [id,expected]=tracks[path.at(-1)],file=dir+'/'+id+'.mp3';
    if(fs.existsSync(file))return send(409);
