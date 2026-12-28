@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tokyo Night · Студия</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0d0e13;color:#fafbff;font:15px -apple-system,system-ui,sans-serif;color-scheme:dark}
+main{width:min(1020px,94%);margin:0 auto 60px}header,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:80px;border-bottom:1px solid #32333a;margin-bottom:32px}header b{letter-spacing:2px;font-size:13px}header b:before{content:'///';margin-right:12px;color:#ceff40;font:bold italic 21px Arial}
+a{color:#d2fc53;text-decoration:none}a:hover{text-decoration:underline}
+section{display:grid;grid-template-columns: minmax(0,1.35fr) minmax(0,1fr);gap:44px}
+h1{font-size:clamp(35px,5vw,58px);letter-spacing:-.05em;margin:0 0 8px}p,label{color:#adb0c1;line-height:1.55}label{display:block;font-size:14px;margin:20px 0 7px}
+button,select{font:inherit;font-weight:550;cursor:pointer;background:#20212b;color:white;padding:13px;border-radius:11px;border:1px solid #363843;max-width:100%}select,#go{width:100%}#go{background:#cefc55;color:#111419;padding:16px;margin-top:22px;font-weight:750}
+button:hover{filter:brightness(1.13)}button:disabled{opacity:.5;cursor:default}
+#auto[aria-pressed=true]{color:#cefc55}
+#status{margin-top:16px;min-height:44px;font-size:14px;color:#cefc55;overflow-wrap:anywhere}#autoBox{border-top:1px solid #34343b;padding-top:20px;margin-top:12px}
+video{width:100%;height:min(68vh,648px);display:block;object-fit:contain;background:#050609;border-radius:16px;margin:0 0 12px}
+#versions{display:flex;gap:6px;flex-wrap:wrap}#versions button{padding:9px;font-size:13px;flex:1}
+#versions button.active{border-color:#cefc55;color:#cefc55}#save{display:block;margin:15px 0;text-align:center}
+#history{margin-top:26px}footer{border-top:1px solid #34343b;padding:12px 0}footer button{padding:8px 14px}small{color:#9e9faf}#note{margin:8px 0;font-size:14px}
+@media(max-width:720px){section{grid-template-columns:100%;gap:16px}header{height:62px;margin-bottom:20px}video{height:57vh}footer{flex-wrap:wrap}header b{font-size:10px}header a{font-size:13px}}
+</style>
+<main><header><b>COINPLAY　/　СТУДИЯ</b><a id="game" target="_blank" rel="noopener">Открыть гонку ↗</a></header>
+<section><div><h1>Tokyo Night</h1><p>Вертикальные ролики из прошедших гонок<br>1080 × 1920　·　30 кадров/с</p>
+<label for="source">Источник гонок</label><select id="source"><option value="local">На этом Mac</option><option value="live">Публичный сервер</option></select><label for="race">Гонка</label><select id="race"></select><p id="note"></p>
+<label for="music">Саундтрек</label><select id="music"><option value="rotate">Чередовать треки</option><option value="all">Все треки отдельными файлами</option><option value="off">Без звука</option></select>
+<button id="go">Создать ролик</button><div id="status" role="status"></div>
+<div id="autoBox"><b>Автоматическая запись</b><p>После каждого рендера студия ждёт выбранный интервал и ищет самый зрелищный заезд без ролика среди последних 60.</p>
+<div class="row"><select aria-label="Интервал" id="every"><option value="300">5 минут</option><option value="900">15 минут</option><option value="3600">1 час</option><option value="21600">6 часов</option></select><button id="auto">Включить</button></div><p><small>MP4 сохраняются в out3d. Публикация отключена.</small></p></div></div>
+<div><video id="v" controls playsinline loop preload="auto"></video><div id="versions"></div><a id="save" download></a></div></section>
+<div id="history"></div></main>
+<script>
+const $=id=>document.getElementById(id),names={A:'DELOSound',B:'FreeMusicForVideo',C:'SolarFLEX',silent:'Без звука'};
+let state,shown,latest,started=false;
+function choose(row,id,t=0,play=false){
+ const v=$('v'),f='race_live'+row.n+'_'+id+'.mp4';
+ shown=row.n;v.src='/'+f;v.currentTime=t;if(play)v.play().catch(()=>{});
+ $('save').href='/'+f;$('save').textContent='Скачать №'+row.n+' · '+names[id];
+ $('versions').replaceChildren(...row.files.map(x=>{const b=document.createElement('button');b.textContent=x==='silent'?names[x]:x+' · '+names[x];b.className=x===id?'active':'';b.onclick=()=>choose(row,x,v.currentTime,true);return b}))
+}
+function note(){
+ const r=state.races.find(x=>x.n===+$('race').value);
+ $('note').textContent=r?r.leads+' смен лидера · Выбыли '+r.kills+' из 8':state.source==='local'?'Исходный тестовый заезд · BNB':'Ожидание результатов';
+}
+$('race').onchange=note;
+async function sync(){
+ const r=await fetch('/state');state=await r.json();const s=state;
+ $('game').href=s.game;
+ if(!started){s.tracks.forEach(x=>$('music').add(new Option(x+' · '+names[x],x)));$('music').value=s.music;$('every').value=s.every}
+ const selected=$('race').value;
+ const options=s.races.map((x,i)=>new Option((i?'':'★ ' )+'№'+x.n+'  ·  '+x.win.toUpperCase()+'  ·  '+x.tf+' с',x.n));
+ if(s.source==="local")options.push(new Option('Демо №148313 · BNB',148313));
+ if(!started||document.activeElement!==$('race')){$('race').replaceChildren(...options);if(started&&options.some(x=>x.value===selected))$('race').value=selected}
+ note();started=true;
+ $('status').textContent=s.lastError||(s.active?'Запись №'+s.active.n+' · '+s.active.percent+'%':s.automatic?'Ожидание следующего заезда':s.races.length?'Готово к записи':'Ждём первую гонку.');
+ $('auto').setAttribute('aria-pressed',s.automatic);$('auto').textContent=s.automatic?'Остановить после записи':'Включить';
+ $('source').value=s.source;$('source').disabled=!!s.active||s.automatic;
+ $('go').disabled=!!s.active||s.automatic||!options.length;$('every').disabled=$('music').disabled=s.automatic;
+ const first=s.history[0];
+ if(first&&first.files.length&&latest!==first.time&&(!shown||$('v').paused)){choose(first,first.files[0]);latest=first.time}
+ if(!first)$('save').textContent='Здесь появится готовый ролик';
+ $('history').replaceChildren(...s.history.map(row=>{
+ const el=document.createElement('footer'),title=document.createElement('b'),btn=document.createElement('button');
+ title.textContent='№'+row.n+' · '+row.win.toUpperCase();btn.textContent='Смотреть';btn.onclick=()=>{choose(row,row.files[0],0,true);$('v').scrollIntoView({block:'center',behavior:'smooth'})};
+ el.append(title,row.duration.toFixed(1)+' с · '+row.files.join(' / '),btn);return el
+ }))
+}
+async function post(route){
+ const q=new URLSearchParams({source:$('source').value,music:$('music').value,n:$('race').value,on:state.automatic?'0':'1',seconds:$('every').value});
+ const r=await fetch('/'+route+'?'+q,{method:'POST',headers:{'X-Studio':'1'}});
+ if(!r.ok){alert((await r.json()).error);return}await sync()
+}
+$('source').onchange=async()=>{
+ $('v').pause();$('v').removeAttribute('src');$('v').load();$('versions').replaceChildren();$('save').removeAttribute('href');latest=shown=null;
+ await post('source')
+};
+$('go').onclick=()=>post('render');$('auto').onclick=()=>post('auto');
+const refresh=()=>sync().catch(()=>$('status').textContent='Студия недоступна');refresh();setInterval(refresh,3500);
+</script></html>

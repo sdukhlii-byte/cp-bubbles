@@ -1,36 +1,108 @@
-// Ролики из гонок. Картинка и звук те же, что в игре.
-//   node record3d.mjs --from https://cp-bubbles.onrender.com --last 5     последние 5 настоящих гонок с сайта (имена из чата, та же трасса, тот же победитель)
-//   node record3d.mjs --seeds 31-33                                      гонки по номеру, без сайта
-// Ещё: [--best 3] самые драматичные из последних · [--stills 0.3,5,-1] только кадры · [--pal violet] · [--swear bleep|full|off] · [--names a,b] · [--max 17] секунд гонки · [--fps 30] · [--out out3d]
-import http from 'node:http'; import fs from 'node:fs'; import path from 'node:path'; import { spawn, execFileSync } from 'node:child_process';
-import { chromium } from 'playwright'; import { mixClip } from './sound8.js';
-const A = {}; for (let i = 2; i < process.argv.length; i++) if (process.argv[i].startsWith('--')) { const n = process.argv[i + 1]; A[process.argv[i].slice(2)] = n && !n.startsWith('--') ? (i++, n) : true; }
-const root = path.dirname(new URL(import.meta.url).pathname), out = path.resolve(A.out || 'out3d'), fps = +A.fps || 30; fs.mkdirSync(out, { recursive: true });
-let jobs; const seeds = String(A.seeds || '1').split(',').flatMap((s) => { const [a, b] = s.split('-').map(Number); return b ? Array.from({ length: b - a + 1 }, (_, i) => a + i) : [a]; });
-if (A.from) {
-  const all = await (await fetch(new URL('/race/last.json', A.from))).json(); if (!all.length) { console.error('На сайте ещё нет завершённых гонок: подождите минуту и повторите'); process.exit(1); }
-  jobs = all.slice(0, +(A.best || A.last) ? (A.best ? 60 : +A.last) : 3).map((x) => ({ id: 'live' + x.n, seed: x.n, names: x.names, simSeed: x.simSeed, len: x.len }));
-} else jobs = seeds.map((seed) => ({ id: 's' + seed, seed, names: A.names ? String(A.names).split(',') : null }));
-const mime = { '.html': 'text/html', '.js': 'text/javascript', '.ttf': 'font/ttf' };
-const srv = http.createServer((q, r) => { const f = path.join(root, decodeURIComponent(q.url.split('?')[0])); if (!f.startsWith(root) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { r.writeHead(404); return r.end(); } r.writeHead(200, { 'content-type': mime[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(r); }).listen(0, '127.0.0.1'); await new Promise((r) => srv.on('listening', r));
-const br = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined, args: ['--use-angle=' + (process.env.ANGLE || 'swiftshader'), '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-if (A.from && A.best) {   // драма: выбывания, смены лидера, плотный финиш
-  const pg = await br.newPage(); await pg.goto(`http://127.0.0.1:${srv.address().port}/race3d.html`); await pg.waitForFunction(() => window.__ready);
-  const sc = await pg.evaluate((js) => js.map((j) => { const deg = j.names.map((n) => CPRace.persOf(n) === 'degen'); CPRace.setLen(j.len); const a = CPRace.analyze(j.simSeed, deg); return a.kc * 3 + a.lc + (a.gap < .16 ? 4 : 0); }), jobs); await pg.close();
-  jobs = jobs.map((j, i) => ({ ...j, sc: sc[i] })).sort((a, b) => b.sc - a.sc).slice(0, +A.best);
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {chromium} from 'playwright';
+import {playlist,mix} from './soundtrack.mjs';
+import './racecore.js';
+const C=globalThis.CPRace,root=fileURLToPath(new URL('.',import.meta.url));
+const args={};
+for(let i=2;i<process.argv.length;i++){
+ const key=process.argv[i].replace(/^--/,'');
+ args[key]=process.argv[i+1]&&!process.argv[i+1].startsWith('--')?process.argv[++i]:true;
 }
-for (const job of jobs) {
-  const pg = await br.newPage(); pg.on('pageerror', (e) => console.error('PAGE', e.message)); pg.on('console', (m) => m.type() === 'error' && console.error('CONSOLE', m.text()));
-  await pg.goto(`http://127.0.0.1:${srv.address().port}/race3d.html`); await pg.waitForFunction(() => window.__ready);
-  const info = await pg.evaluate((o) => window.setup(o), { ...job, pal: A.pal, swear: A.swear, max: +A.max || undefined });
-  const { events, ...meta } = info; console.log(job.id, JSON.stringify(meta));
-  const shot = (t) => pg.evaluate((t) => { window.renderFrame(t); return document.getElementById('out').toDataURL('image/jpeg', .94).slice(23); }, t);
-  if (A.stills) { for (const s of String(A.stills).split(',')) { const T0 = Date.now(), t = +s < 0 ? info.duration + +s : +s; fs.writeFileSync(path.join(out, `${job.id}_${s}.jpg`), Buffer.from(await shot(t), 'base64')); console.log(s, Date.now() - T0, 'ms'); } await pg.close(); continue; }
-  const base = path.join(out, `race_${job.id}`), N = Math.round(info.duration * fps);
-  const ff = spawn('ffmpeg', ['-y', '-v', 'error', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', fps, '-i', '-', '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', base + '.video.mp4'], { stdio: ['pipe', 'inherit', 'inherit'] }); const T0 = Date.now();
-  for (let i = 0; i < N; i++) { const b = Buffer.from(await shot(i / fps), 'base64'); if (!ff.stdin.write(b)) await new Promise((r) => ff.stdin.once('drain', r)); if (i % 60 === 0) console.log(`${i}/${N} ${((Date.now() - T0) / 1000).toFixed(0)}s`); }
-  ff.stdin.end(); await new Promise((r) => ff.on('close', r));
-  for (const [suf, music] of [['', true], ['_sfx', false]]) { fs.writeFileSync(base + '.wav', mixClip({ ...info, music })); execFileSync('ffmpeg', ['-y', '-v', 'error', '-i', base + '.video.mp4', '-i', base + '.wav', '-c:v', 'copy', '-af', 'loudnorm=I=-14:TP=-1.2:LRA=9', '-ar', '48000', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', base + suf + '.mp4']); }
-  fs.rmSync(base + '.wav'); fs.rmSync(base + '.video.mp4'); fs.writeFileSync(base + '.json', JSON.stringify(info, null, 1)); await pg.close(); console.log('OK', base);
+const out=path.resolve(args.out||'out3d'),fps=Number(args.fps||30);
+if(!(fps>=12&&fps<=60))throw Error('Use 12 to 60 fps');
+fs.mkdirSync(out,{recursive:true});
+const watch=args.watch===true,mode=String(args.music||'rotate');
+const from=args.from||(watch?'http://127.0.0.1:8080':null);
+const pause=ms=>new Promise(r=>setTimeout(r,ms));
+function replay(r){
+ const seed=r.n??r.seed,expected=r.win??r.winner;
+ if(!Number.isSafeInteger(seed)||!Number.isSafeInteger(r.simSeed)||!(Number.isInteger(r.len)&&r.len>=500&&r.len<=12000)||!Array.isArray(r.names)||r.names.length!==8||r.names.some(n=>typeof n!=='string'||n.length>48))throw Error('Invalid race record');
+ C.setLen(r.len);
+ const a=C.analyze(r.simSeed,r.names.map(n=>C.persOf(n)==='degen'));
+ if(expected&&expected!==r.names[a.win]||r.tf!=null&&Math.abs(a.tf-r.tf)>.011)throw Error('Replay mismatch '+seed);
+ return {seed,names:r.names,len:r.len,simSeed:r.simSeed,id:'live'+seed,expected:r.names[a.win],score:a.kc*3+a.lc+(a.gap<.16?4:0)};
 }
-await br.close(); srv.close();
+async function jobs(){
+ if(from){
+ const response=await fetch(new URL('/race/last.json',from),{signal:AbortSignal.timeout(15000)});
+ if(!response.ok)throw Error('History HTTP '+response.status);
+ let list=(await response.json()).slice(0,60).map(replay);
+ if(watch)list=list.filter(j=>!fs.existsSync(path.join(out,'race_'+j.id+'.json')));
+ if(args.best||watch)list.sort((a,b)=>b.score-a.score);
+ return list.slice(0,Number(args.best||args.last||1));
+ }
+ if(args.seeds)return String(args.seeds).split(',').flatMap(range=>{
+ if(!/^\d+(-\d+)?$/.test(range))throw Error('Bad seed range');
+ const [a,b=a]=range.split('-').map(Number);
+ return Array.from({length:b-a+1},(_,i)=>({id:'s'+(a+i),seed:a+i,names:args.names?String(args.names).split(','):null}));
+ });
+ return [replay(JSON.parse(fs.readFileSync(args.replay||path.join(root,'replay148313.json'),'utf8')))];
+}
+const types={'.html':'text/html','.js':'text/javascript','.png':'image/png','.ttf':'font/ttf'};
+const allowed=new Set(['tokyo.html','racecore.js','tokyo3d.js','city.js','tokyo.png','vendor/three.module.min.js','vendor/RoomEnvironment.js','fonts/Anton-Regular.ttf','fonts/Montserrat-ExtraBold.ttf']);
+async function record(job,browser,url){
+ const page=await browser.newPage(),base=path.join(out,'race_'+job.id);
+ const work=fs.mkdtempSync(path.join(out,'.work-'));
+ let encoder;
+ try{
+ page.on('pageerror',err=>console.error(err.message));
+ await page.goto(url);await page.waitForFunction(()=>window.__ready);
+ const info=await page.evaluate(o=>window.setup(o),{...job,pal:'ember',max:Number(args.max)||undefined});
+ if(job.expected&&job.expected!==info.winner)throw Error('WebGL replay winner mismatch');
+ const {events,...summary}=info;
+ console.log(job.id,JSON.stringify(summary));
+ const shot=async t=>Buffer.from(await page.evaluate(t=>{window.renderFrame(t);return document.querySelector('#out').toDataURL('image/jpeg',.94).split(',')[1]},t),'base64');
+ if(args.stills){
+ for(const pos of String(args.stills).split(',').map(Number)){
+ if(!Number.isFinite(pos))throw Error('Invalid timestamp');
+ fs.writeFileSync(base+'_'+pos+'.jpg',await shot(pos<0?info.duration+pos:pos));
+ }
+ return;
+ }
+ const tracks=playlist(mode,job.seed),video=path.join(work,'video.mp4');
+ const N=Math.round(info.duration*fps);
+ encoder=spawn('ffmpeg',['-v','error','-y','-f','image2pipe','-c:v','mjpeg','-framerate',String(fps),'-i','-','-c:v','libx264','-preset','fast','-crf','19','-maxrate','18M','-bufsize','32M','-pix_fmt','yuv420p',video],{stdio:['pipe','inherit','inherit']});
+ const closed=once(encoder,'close');closed.catch(()=>{});
+ let error;encoder.stdin.on('error',e=>error=e);
+ for(let i=0;i<N;i++){
+ const frame=await shot(i/fps);
+ if(error||encoder.stdin.destroyed)throw error||Error('Encoder stopped');
+ if(!encoder.stdin.write(frame))await once(encoder.stdin,'drain');
+ if(args.preview&&[0,31,49,86,127,470,677].includes(i))fs.writeFileSync(path.join(out,'frame'+i+'.jpg'),frame);if(i%25===0||i===N-1)console.log(i+'/'+N);
+ }
+ encoder.stdin.end();if((await closed)[0]!==0)throw Error('ffmpeg failed');
+ const tmp=path.join(work,'race');
+ const music=mix(info,video,tmp,tracks,work);
+ for(const suffix of ['silent',...music.map(t=>t.id)])fs.renameSync(tmp+'_'+suffix+'.mp4',base+'_'+suffix+'.mp4');
+ fs.writeFileSync(tmp+'.json',JSON.stringify({...info,scene:'Tokyo Night',music,fps,frames:N},null,2));
+ fs.renameSync(tmp+'.json',base+'.json');
+ console.log('Saved',base);
+ }finally{
+ if(encoder&&encoder.exitCode===null)encoder.kill();
+ await page.close().catch(()=>{});
+ fs.rmSync(work,{recursive:true,force:true});
+ }
+}
+async function batch(list){
+ if(!list.length){console.log('No finished races yet');return}
+ const srv=http.createServer((q,r)=>{
+ const name=q.url.slice(1);
+ if(!allowed.has(name)){r.writeHead(404);return r.end()}
+ r.setHeader('content-type',types[path.extname(name)]);fs.createReadStream(path.join(root,name)).pipe(r)
+ }).listen(0,'127.0.0.1');
+ await once(srv,'listening');let browser;
+ try{
+ const mac=process.platform==='darwin';
+ browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined,channel:!process.env.CHROME_PATH&&mac?'chrome':undefined,args:['--enable-gpu','--use-angle='+(process.env.ANGLE||(mac?'metal':'swiftshader')),'--enable-unsafe-swiftshader','--ignore-gpu-blocklist']});
+ for(const job of list)await record(job,browser,'http://127.0.0.1:'+srv.address().port+'/tokyo.html');
+ }finally{await browser?.close();srv.close()}
+}
+do{
+ try{await batch(await jobs())}catch(e){if(!watch)throw e;console.error(e.message)}
+ if(watch)await pause(Math.max(10,Number(args.interval)||300)*1000);
+}while(watch);

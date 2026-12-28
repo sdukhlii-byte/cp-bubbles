@@ -432,10 +432,10 @@ function onReport(ws, id) {
 const FILES = {
   '/': 'play.html', '/play.html': 'play.html', '/rekt.html': 'rekt.html', '/chart.html': 'chart.html',
   '/index.html': 'index.html', '/chat.js': 'chat.js', '/engine.js': 'engine.js', '/race.html': 'race.html', '/racecore.js': 'racecore.js', '/racevis.js': 'racevis.js',
-  '/race3d.js': 'race3d.js', '/sound8.js': 'sound8.js', '/vendor/three.module.min.js': 'vendor/three.module.min.js', '/vendor/RoomEnvironment.js': 'vendor/RoomEnvironment.js',
+  '/tokyo3d.js':'tokyo3d.js','/city.js':'city.js','/tokyo.png':'tokyo.png','/race3d.js': 'race3d.js', '/sound8.js': 'sound8.js', '/vendor/three.module.min.js': 'vendor/three.module.min.js', '/vendor/RoomEnvironment.js': 'vendor/RoomEnvironment.js',
   '/fonts/Montserrat-ExtraBold.ttf': 'fonts/Montserrat-ExtraBold.ttf', '/fonts/Anton-Regular.ttf': 'fonts/Anton-Regular.ttf',
 };
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.ttf': 'font/ttf' };
+const TYPES = { '.png':'image/png', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.ttf': 'font/ttf' };
 const gzCache = new Map();   // сжатые файлы: three.js весит 690 КБ, по сети уходит около 170
 function gz(file, data) { const c = gzCache.get(file); if (c && c.src.length === data.length && c.src.equals(data)) return c.out; const out = gzipSync(data, { level: 9 }); gzCache.set(file, { src: data, out }); return out; }
 const pastRaces = [];        // последние завершённые гонки: из них нарезаются ролики (record3d.mjs --from)
@@ -493,7 +493,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/race/last.json') { res.writeHead(200, { ...baseHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify(pastRaces)); }
     const file = FILES[url.pathname];
     if (!file) { res.writeHead(404, baseHeaders); return res.end('not found'); }
-    const data = await readFile(join(ROOT, file)), zip = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+    const data = await readFile(join(ROOT, file)), zip = file !== 'tokyo.png' && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
     res.writeHead(200, { ...baseHeaders, 'Content-Type': TYPES[file.slice(file.lastIndexOf('.'))], 'Cache-Control': /^\/(vendor|fonts)\//.test(url.pathname) ? 'public, max-age=604800' : 'no-cache', ...(zip ? { 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' } : {}) });
     res.end(req.method === 'HEAD' ? undefined : zip ? gz(file, data) : data);
   } catch (e) {
@@ -576,5 +576,5 @@ setInterval(() => {
   for (const room of rooms.values()) broadcast(room, { t: 'online', n: room.clients.size });
 }, 15000).unref();
 
-server.listen(PORT, () => console.log(`coinplay-road: http://localhost:${PORT}  (чат на /chat)` + (ADMIN_TOKEN ? '' : '  админ-команды выключены (нет ADMIN_TOKEN)')));
+server.listen(PORT, process.env.HOST, () => console.log(`coinplay-road: http://localhost:${PORT}  (чат на /chat)` + (ADMIN_TOKEN ? '' : '  админ-команды выключены (нет ADMIN_TOKEN)')));
 export { server, checkText };

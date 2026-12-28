@@ -14,7 +14,12 @@
     "test:all": "node test.mjs && node test-engine.mjs && node test-layout.mjs && node test-chat.mjs && node test-score.mjs",
     "test:layout": "node test-layout.mjs",
     "clips": "node record3d.mjs",
-    "test:race": "node test-race.mjs"
+    "test:race": "node test-race.mjs",
+    "studio": "node studio.mjs",
+    "watch": "node record3d.mjs --watch",
+    "test:tokyo": "node check-tokyo.mjs",
+    "local": "node launch.mjs",
+    "test:output": "node verify-output.mjs"
   },
   "dependencies": {
     "ws": "^8.22.0"

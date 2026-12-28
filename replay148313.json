@@ -1,0 +1,49 @@
+{
+  "seed": 148313,
+  "names": [
+    "pepe",
+    "hodl",
+    "ton",
+    "chainlink",
+    "bitcoin",
+    "avax",
+    "fomo",
+    "bnb"
+  ],
+  "simSeed": 19429008,
+  "len": 3000,
+  "winner": "bnb",
+  "podium": [
+    {
+      "name": "bnb",
+      "seconds": 21.225
+    },
+    {
+      "name": "hodl",
+      "seconds": 21.38333
+    },
+    {
+      "name": "fomo",
+      "seconds": 21.39167
+    }
+  ],
+  "outs": [
+    {
+      "seconds": 4.6,
+      "by": "pepe",
+      "out": "bitcoin"
+    },
+    {
+      "seconds": 7.64167,
+      "by": "fomo",
+      "out": "ton"
+    },
+    {
+      "seconds": 17.04167,
+      "by": "hodl",
+      "out": "pepe"
+    }
+  ],
+  "gapSeconds": 0.15833,
+  "leadChanges": 9
+}

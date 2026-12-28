@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><link rel="icon" href="data:,"><title>Coinplay Race 3D: clip recorder</title>
+<style>
+@font-face{font-family:Hud;src:url(fonts/Montserrat-ExtraBold.ttf)}
+@font-face{font-family:Big;src:url(fonts/Anton-Regular.ttf)}
+html,body{margin:0;background:#000}canvas{display:block;height:100vh}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head><body><canvas id="out" width="1080" height="1920"></canvas>
+<script src="racecore.js"></script>
+<script type="module">
+/* Full chronological replay. Only time scaling changes. */
+import { createRace3D } from './tokyo3d.js';
+const C = window.CPRace, cv = document.getElementById('out'), E = await createRace3D({ canvas: cv, quality: 2 }); let S, tl, raceV, dur;
+const rtOf = (t) => { let s = tl[0]; for (const x of tl) if (t >= x.v0 - 1e-9) s = x; return [s.r0 + (t - s.v0) * s.f, s]; };
+const vtOf = (rt) => { for (const s of tl) if (rt >= s.r0 - 1e-9 && rt < s.r0 + s.len * s.f) return s.v0 + (rt - s.r0) / s.f; return null; };
+window.setup = (o) => {
+  let { names, simSeed, len } = o; const seed = o.seed | 0;
+  if (simSeed == null) { len = o.len || 2300; const rnd = C.mulberry32((seed >>> 0) ^ 0x9e3779b9), pool = C.DEFNAMES.slice(); names = (names || []).slice(0, 8); for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; } for (const n of pool) if (names.length < 8 && !names.includes(n)) names.push(n); C.setLen(len); simSeed = C.plan(seed, names, { tmin: 14.5, tmax: 18.5, max: 160, gmax: .3, lc: 3, pcmin: 1 }).simSeed; }
+  const pers = names.map((n) => C.persOf(n)), deg = pers.map((p) => p === 'degen'); C.setLen(len);
+  S=E.load({names,pers,deg,simSeed,seed,len,pal:o.pal});
+  // Reserve 1.5 s for the start lights, then follow every simulation tick.
+  raceV=1.5;
+  const finish=21.75, finishSlow=.60, slowRate=.4;
+  const stabs=S.stabs.filter(e=>e.t>.3&&e.t<S.tf-1.1)
+    .filter((e,i,all)=>!i||e.t-all[i-1].t>.8);
+  const cuts=stabs.map(e=>[e.t-.09,e.t+.2,.55]);
+  cuts.push([S.tf-finishSlow,S.tf,slowRate]);
+  const normalRate=(S.tf-finishSlow-stabs.length*.29)/
+    (finish-raceV-finishSlow/slowRate-stabs.length*.29/.55);
+  tl=[];
+  let v=0,r=-raceV;
+  function until(k,end,f){
+    if(end<=r)return;
+    const len=(end-r)/f;
+    tl.push({k,r0:r,f,v0:v,len});
+    r=end;v+=len;
+  }
+  until('grid',0,1);
+  for(const [a,b,f] of cuts){until('run',a,normalRate);until('slow',b,f)}
+  until('end',S.tf+1.6,.8);
+  dur=Math.round(v*30)/30;
+  return {simSeed,len,seed,duration:dur,raceStart:raceV,winner:names[S.win],
+    finish:vtOf(S.tf),gap:S.gap,kills:S.stabs.filter(e=>e.t<S.tf).length,
+    leads:S.full.leadChanges,names,timeline:tl};
+};
+window.renderFrame=t=>{
+  const [rt,s]=rtOf(t);
+  if(!E.draw({rt,t,dt:1/30,phase:s.k,pick:-1,hud:'clip',finish:vtOf(S.tf)}))
+    throw Error('WebGL context lost');
+};
+window.__ready=true;
+</script></body></html>

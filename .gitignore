@@ -2,3 +2,7 @@ node_modules/
 out/
 out3d/
 data/
+tracks/*.mp3
+test-*.jpg
+lobby-*.jpg
+output/
