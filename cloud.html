@@ -2,24 +2,64 @@
 <title>Coinplay · Студия</title>
 <style>
 body{background:#090c17;color:#edf2ff;font:17px/1.5 system-ui;max-width:640px;margin:9vh auto;padding:20px}small{color:#7ce6d0;letter-spacing:3px;font-weight:bold}h1{font-size:38px;letter-spacing:-1px;margin:10px 0}input,button{box-sizing:border-box;font:inherit;border:0;border-radius:12px;padding:14px;width:100%;margin:6px 0}input{background:#20263c;color:white}button{background:#8fffe2;color:#041525;font-weight:bold;cursor:pointer}p{color:#c1cae0}#list button{background:#212945;color:white;text-align:left}#out{width:auto;float:right;font-size:14px;padding:6px 10px}
+#msg:empty,#notice:empty{display:none}
+#panel{background:#131a2d;padding:18px;border:1px solid #29344d;border-radius:18px;margin:22px 0 32px}
+#panel p{font-size:15px;margin:8px 0}
+#panel #notice{color:#ffce93}
+#render:disabled{background:#293650;color:#cad6ed;cursor:default}
+progress{width:100%;height:8px;accent-color:#8fffe2}
+#list button{font-size:16px}
+@media(max-width:500px){body{margin:3vh auto}h1{font-size:33px}h2{font-size:21px;padding-top:6px}#panel{padding:14px}}
 </style>
 <small>COINPLAY / WORLD TOUR</small><h1>Студия гонок</h1>
 <form><input aria-label="Ключ доступа" type="password" placeholder="Ключ доступа" required autocomplete="current-password"><button>Войти</button></form>
-<p id="msg"></p><section hidden><button id="out">Выйти</button><h2>Готовые ролики</h2><div id="list"></div></section>
+<p id="msg"></p><section hidden>
+<div id="panel">
+<button id="render" disabled>Создать один ролик</button>
+<progress hidden aria-label="Готовность ролика"></progress>
+<p id="info" role="status"></p><p id="notice" role="alert"></p>
+<p id="schedule"></p>
+</div>
+<button id="out">Выйти</button><h2>Готовые ролики</h2><div id="list"></div></section>
 <script>
 const $=q=>document.querySelector(q),form=$('form'),msg=$('#msg'),list=$('#list');
-const get=path=>fetch(path,{headers:{Authorization:'Bearer '+sessionStorage.keyClip},redirect:'error'});
+const get=(path,method='GET')=>fetch(path,{method,headers:{Authorization:'Bearer '+sessionStorage.keyClip},redirect:'error'});
 const date=t=>new Date(t).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
 form.onsubmit=e=>{e.preventDefault();sessionStorage.keyClip=$('input').value.trim();refresh()};
 $('#out').onclick=()=>{sessionStorage.removeItem('keyClip');location.reload()};
-let last='';
+const render=$('#render'),bar=$('progress'),notice=$('#notice');
+let last='',sending=false,version=0;
+render.onclick=async()=>{
+ if(sending||render.disabled)return;
+ sending=true;version++;render.disabled=true;notice.textContent='';
+ render.textContent='Отправляем запрос…';
+ try{
+  const r=await get('/render','POST');
+  if(r.status===409)notice.textContent='Студия уже занята. Проверьте текущий статус.';
+  else if(r.status===507)notice.textContent='Недостаточно места для нового ролика.';
+  else if(r.status!==202)notice.textContent='Запуск не подтверждён. Проверьте статус студии.';
+ }catch{notice.textContent='Связь прервалась. Проверяем, принят ли запрос.'}
+ finally{sending=false;await refresh()}
+};
 async function refresh(){
- if(!sessionStorage.keyClip)return;
+ if(!sessionStorage.keyClip||sending)return;const id=++version;
  try{
  const r=await get('/state');if(!r.ok)throw Error(r.status===401?'Проверьте ключ доступа':'Студия временно недоступна');
- const s=await r.json();form.hidden=true;$('section').hidden=false;
- const status={waiting:'Ожидание музыки',ready:'Следующий запуск',disk:'Мало места на диске',test:'Проверяем рендер',retry:'Повторная попытка',render:'Подготовка гонки'};
- msg.textContent=(status[s.status]||'Рендер '+s.status)+' · '+date(s.retry||s.next)+' · Свободно '+s.free+' МБ';
+ const s=await r.json();if(id!==version)return;
+ form.hidden=true;$('section').hidden=false;msg.textContent='';
+ const frames=s.status.match(/^(\d+)\/(\d+)$/);
+ const ready=s.status==='ready'&&!s.manual&&s.free>=250&&s.tracks.length===3;
+ render.disabled=!ready;
+ bar.hidden=!frames;
+ if(frames){bar.max=+frames[2];bar.value=+frames[1]+1}
+ const labels={waiting:'Ожидаем музыку',disk:'Мало места на диске',test:'Проверяем студию…',retry:'Повторный запуск в '+date(s.retry),render:'Подбираем гонку…'};
+ render.textContent=ready?'Создать один ролик':s.free<250?'Мало места на диске':frames?
+  (bar.value===bar.max?'Добавляем музыку…':'Создаём ролик · '+Math.floor(100*bar.value/bar.max)+'%'):
+  labels[s.status]||'В очереди';
+ if(s.manual||frames)notice.textContent='';
+ $('#info').textContent=ready?'Одна гонка с музыкой. Обычно около 25 минут.':
+  (frames?'Кадр '+bar.value+' из '+bar.max+'. ':'')+'Можно закрыть вкладку.';
+ $('#schedule').textContent='Автозапуск каждые 6 часов · '+(s.next<=Date.now()?'по расписанию':'следующий '+date(s.next))+' · Свободно '+s.free+' МБ';
  if(last===JSON.stringify(s.files))return;last=JSON.stringify(s.files);
  list.textContent=s.files.length?'':'Здесь появится первый готовый MP4 с музыкой.';
  for(const f of s.files){
@@ -30,7 +70,7 @@ async function refresh(){
  const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=f;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
  }catch{msg.textContent='Не удалось скачать ролик'}finally{b.disabled=false}};
  }
- }catch(e){msg.textContent=e.message}
+  }catch(e){if(id!==version)return;msg.textContent=e.message;render.disabled=true;render.textContent='Ожидаем соединения…'}
 }
-refresh();setInterval(refresh,30000)
+refresh();setInterval(()=>{if(!document.hidden)refresh()},10000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()})
 </script></html>
