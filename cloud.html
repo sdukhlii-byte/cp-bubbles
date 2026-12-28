@@ -1,0 +1,36 @@
+<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coinplay · Студия</title>
+<style>
+body{background:#090c17;color:#edf2ff;font:17px/1.5 system-ui;max-width:640px;margin:9vh auto;padding:20px}small{color:#7ce6d0;letter-spacing:3px;font-weight:bold}h1{font-size:38px;letter-spacing:-1px;margin:10px 0}input,button{box-sizing:border-box;font:inherit;border:0;border-radius:12px;padding:14px;width:100%;margin:6px 0}input{background:#20263c;color:white}button{background:#8fffe2;color:#041525;font-weight:bold;cursor:pointer}p{color:#c1cae0}#list button{background:#212945;color:white;text-align:left}#out{width:auto;float:right;font-size:14px;padding:6px 10px}
+</style>
+<small>COINPLAY / WORLD TOUR</small><h1>Студия гонок</h1>
+<form><input aria-label="Ключ доступа" type="password" placeholder="Ключ доступа" required autocomplete="current-password"><button>Войти</button></form>
+<p id="msg"></p><section hidden><button id="out">Выйти</button><h2>Готовые ролики</h2><div id="list"></div></section>
+<script>
+const $=q=>document.querySelector(q),form=$('form'),msg=$('#msg'),list=$('#list');
+const get=path=>fetch(path,{headers:{Authorization:'Bearer '+sessionStorage.keyClip},redirect:'error'});
+const date=t=>new Date(t).toLocaleString('ru',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+form.onsubmit=e=>{e.preventDefault();sessionStorage.keyClip=$('input').value.trim();refresh()};
+$('#out').onclick=()=>{sessionStorage.removeItem('keyClip');location.reload()};
+let last='';
+async function refresh(){
+ if(!sessionStorage.keyClip)return;
+ try{
+ const r=await get('/state');if(!r.ok)throw Error(r.status===401?'Проверьте ключ доступа':'Студия временно недоступна');
+ const s=await r.json();form.hidden=true;$('section').hidden=false;
+ const status={waiting:'Ожидание музыки',ready:'Следующий запуск',disk:'Мало места на диске',test:'Проверяем рендер',retry:'Повторная попытка',render:'Подготовка гонки'};
+ msg.textContent=(status[s.status]||'Рендер '+s.status)+' · '+date(s.retry||s.next)+' · Свободно '+s.free+' МБ';
+ if(last===JSON.stringify(s.files))return;last=JSON.stringify(s.files);
+ list.textContent=s.files.length?'':'Здесь появится первый готовый MP4 с музыкой.';
+ for(const f of s.files){
+ const b=document.createElement('button');list.append(b);
+ b.textContent='↓   '+date(+f.split('-')[0])+' · №'+f.match(/live(\d+)/)[1]+' · '+({A:'DELOSound',B:'FreeMusicForVideo',C:'SolarFLEX'})[f.at(-5)];
+ b.onclick=async()=>{b.disabled=true;try{
+ const r=await get('/'+f);if(!r.ok)throw Error();
+ const a=document.createElement('a');a.href=URL.createObjectURL(await r.blob());a.download=f;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+ }catch{msg.textContent='Не удалось скачать ролик'}finally{b.disabled=false}};
+ }
+ }catch(e){msg.textContent=e.message}
+}
+refresh();setInterval(refresh,30000)
+</script></html>

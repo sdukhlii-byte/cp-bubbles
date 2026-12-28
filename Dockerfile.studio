@@ -1,0 +1,10 @@
+FROM mcr.microsoft.com/playwright:v1.56.0-noble
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-liberation && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --include=dev
+COPY vendor ./vendor
+COPY fonts ./fonts
+COPY cloud.mjs cloud.html record3d.mjs verify-output.mjs soundtrack.mjs tokyo.html racecore.js tokyo3d.js city.js worlds.js worlds.png tokyo.png ./
+ENV MUSIC_DIR=/data/tracks
+CMD ["node","cloud.mjs"]
