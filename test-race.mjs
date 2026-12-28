@@ -22,9 +22,9 @@ function client(token = '') {
   ws.on('open', () => c.send({ t: 'hello', room: 'race:en', token }));
   return c;
 }
-const cyc = () => { const T = Date.now() / 1000 - EN.EPOCH; return { n: Math.floor(T / 40), u: T % 40 }; };
+const cyc = () => { const T = Date.now() / 1000 - EN.EPOCH + RC.liveClock.offset; return { n: Math.floor(T / RC.liveClock.CYC), u: T % RC.liveClock.CYC }; };
 // ждём начала цикла с запасом на ставки
-for (;;) { const c = cyc(); if (c.u > 0.5 && c.u < 3) break; await sleep(100); }
+for (;;) { const c = cyc(); if (c.u > 0.5 && c.u < 15) break; await sleep(100); }
 const A = client(), B = client();
 const rA = await A.wait((m) => m.t === 'round'); await B.wait((m) => m.t === 'round');
 ok(rA && rA.names.length === 8 && new Set(rA.names).size === 8, 'раунд: 8 разных участников');
@@ -37,11 +37,14 @@ A.send({ t: 'pick', d: 3 }); await sleep(300);
 ok(A.msgs.filter((m) => m.t === 'picked').length === 1, 'повторная ставка отклонена');
 ok(!B.msgs.some((m) => m.t === 'picked'), 'неверный индекс не принят');
 const lock = await A.wait((m) => m.t === 'rlock');
-ok(lock && Number.isInteger(lock.simSeed), 'после 7 с выдан simSeed');
+ok(lock && Number.isInteger(lock.simSeed), 'после 24 с выдан simSeed');
 A.send({ t: 'pick', d: 4 }); await sleep(300);
 ok(A.msgs.filter((m) => m.t === 'picked').length === 1, 'ставка после закрытия не принята');
 // детерминизм: клиент по simSeed получает тот же победитель, что объявил сервер
 const an = RC.analyze(lock.simSeed, rA.names.map((n) => RC.persOf(n) === 'degen'));
+// слова чата становятся участниками следующего цикла
+for (const w of ['zorp', 'zorp', 'blip']) { const x = client(); await x.wait((m) => m.t === 'welcome'); await sleep(1300); x.send({ t: 'msg', text: w }); }
+await sleep(500);
 const end = await A.wait((m) => m.t === 'rend');
 ok(end && end.win === rA.names[an.win], `итог сервера = пересчёт клиента (${end && end.win})`);
 ok(end && Math.abs(end.tf - an.tf) < 1e-9 && end.tf >= 21 && end.tf <= 26.5, 'длительность гонки в окне 21–26 с: ' + (end && end.tf.toFixed(1)));
@@ -50,10 +53,8 @@ ok(res && res.win === (rA.names[2] === end.win), 'результат ставк�
 // поздний вход получает состояние
 const L = client(); const lr = await L.wait((m) => m.t === 'round');
 ok(lr && lr.n >= rA.n, 'поздний зритель получает текущий цикл');
-// слова чата становятся участниками следующего цикла
-for (const w of ['zorp', 'zorp', 'blip']) { const x = client(); await x.wait((m) => m.t === 'welcome'); await sleep(1300); x.send({ t: 'msg', text: w }); }
-await sleep(500);
 const next = await A.wait((m) => m.t === 'round' && m.n > rA.n, 45000);
+ok(rA.cyc===60&&rA.start===27&&rA.lock===24&&next.startMs-rA.startMs===60000,'новый старт каждую минуту');
 ok(next && next.names.includes('zorp') && next.names.includes(end.win), 'следующий цикл: слово из чата + чемпион ' + (next && next.names.join(',')));
 srv.kill('SIGTERM');
 console.log(bad ? `FAILED: ${bad}` : 'ALL OK'); process.exit(bad ? 1 : 0);

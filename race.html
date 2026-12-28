@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta name="race-build" content="tokyo-worker-v5">
+<meta name="race-build" content="tokyo-minute-v6">
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https: wss:; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:,">
@@ -67,12 +67,13 @@
   #boot small{margin-top:12px;color:#c2d6ee;font:600 14px system-ui;letter-spacing:0}
   #boot:after{content:'';margin-top:20px;background:#caff38;width:130px;height:3px;animation:pulse 1s ease-in-out infinite alternate}
   @keyframes pulse{from{transform:scaleX(.22);opacity:.5}}
-  #retry{display:none;position:fixed;left:8px;top:8px;z-index:24;background:#10151c;border:1px solid #ffc72f;padding:6px 12px;color:white;border-radius:20px;cursor:pointer}
-  .lite #retry{display:block}
+  #boot #retry{display:none;background:#10151c;border:1px solid #caff38;padding:10px 20px;color:white;border-radius:20px;cursor:pointer;margin-top:16px;pointer-events:auto}
+  .unavailable #boot #retry{display:block}
+  .unavailable #boot:after{display:none}
 </style>
 </head>
 <body>
-<div id="boot" role="status">TOKYO NIGHT<small>Loading race…</small></div><button id="retry" onclick="location.reload()">2D · Retry 3D</button>
+<div id="boot" role="status">TOKYO NIGHT<small>Loading race…</small><button id="retry" type="button">Retry 3D</button></div>
 <button id="chtog" type="button"></button>
 <div id="app">
   <div id="hdr"><div class="l"><b id="h1"></b><i id="h2"></i></div><div class="r"><span id="hs"></span></div></div>
@@ -91,9 +92,10 @@ const high=params.get('hq')==='1';
 function threadedEngine(cv){
   return new Promise((resolve,reject)=>{
     const worker=new Worker('./race-worker.js',{type:'module'});
-    let busy=false,pending,points=[],id=0,scene,level=high?2:1,ready=false,timeout;
-    const stop=()=>{clearTimeout(timeout);worker.terminate()};
+    let busy=false,stopped=false,pending,points=[],id=0,scene,level=high?2:1,ready=false,timeout;
+    const stop=()=>{stopped=true;clearTimeout(timeout);worker.terminate()};
     function fail(error){
+      if(stopped)return;
       stop();
       if(ready)window.dispatchEvent(new CustomEvent('r3failed',{detail:error}));
       else reject(error);
@@ -140,7 +142,7 @@ function threadedEngine(cv){
     guard();worker.postMessage({canvas:off,quality:level},[off]);
   });
 }
-if(params.get('mode')!=='record'&&params.get('gl')!=='0'){
+async function startRenderer(){
   try{
     const classic=params.get('scene')==='classic';
     const c=document.createElement('canvas');c.id='c3';
@@ -149,6 +151,10 @@ if(params.get('mode')!=='record'&&params.get('gl')!=='0'){
       :await (await import(classic?'./race3d.js':'./tokyo3d.js')).createRace3D({canvas:c,quality:high?2:1});
     window.R3={eng,cv:c};window.dispatchEvent(new Event('r3ready'));
   }catch(e){window.dispatchEvent(new CustomEvent('r3failed',{detail:e}))}
+}
+if(params.get('mode')!=='record'){
+  window.addEventListener('restart3d',startRenderer);
+  startRenderer();
 }
 </script>
 <script src="engine.js"></script>
@@ -174,7 +180,7 @@ var TXT={
 };
 var RV=RaceVis,SKIN_NAMES=RV.THEME_NAMES;
 function themeByName(n){var i=SKIN_NAMES.indexOf(n);return i>=0?RV.THEMES[i]:null;}
-var cv=document.getElementById('c'),ctx=cv.getContext('2d');
+var cv=document.getElementById('c'),ctx=LIVEMODE?null:cv.getContext('2d');
 cv.width=W*S;cv.height=H*S;
 
 function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;var t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
@@ -367,6 +373,7 @@ function pickNames(o,rnd){
   for(i=0;i<pool.length&&names.length<8;i++)if(names.indexOf(pool[i])<0)names.push(pool[i]);
   return names;
 }
+if(!LIVEMODE){
 window.setup=function(o){
   var sh=!!o.short,seed=o.seed|0,rnd=mulberry32((seed>>>0)^0x9e3779b9),bpm=+o.bpm||(sh?170:140),beat=60/bpm;
   var skin=(o.skin&&themeByName(o.skin))?o.skin:RV.themeOf(seed).id;
@@ -384,11 +391,12 @@ window.setup=function(o){
 };
 window.renderFrame=function(t){draw(t);};
 window.__ready=true;
-/* ---------------- живой эфир: одна гонка на всех, цикл 40 с по общим часам ---------------- */
+}
+/* ---------------- живой эфир: одна гонка на всех, цикл 60 с по общим часам ---------------- */
 function startLive(){
   document.body.classList.add('live');
-  var q=new URLSearchParams(location.search),EPOCH=CPEngine.EPOCH,CYC=40,LOCK=7,START=10,TSTART=4,BEAT=1;
-  var loading=q.get('gl')!=='0'&&q.get('scene')!=='classic';
+  var q=new URLSearchParams(location.search),EPOCH=CPEngine.EPOCH-C.liveClock.offset,{CYC,LOCK,START}=C.liveClock,TSTART=4,BEAT=1;
+  var loading=true;
   document.body.classList.toggle('loading3d',loading);
   var statusEl=document.getElementById('status'),scoreEl=document.getElementById('score'),btnBox=document.getElementById('btns'),siteEl=document.getElementById('site');
   function clean(x){return String(x||'').replace(/[^A-Za-z0-9_-]/g,'_').slice(0,64);}
@@ -471,11 +479,26 @@ function startLive(){
   var r3=null,cv2=cv,slowN=0,okN=0,lastF=0,wantDpr=Math.min(window.devicePixelRatio||1,q.get('hq')==='1'?2:1.35);
   function use3D(){if(r3||!window.R3)return;r3=window.R3.eng;loading=false;var c=window.R3.cv;cv2.replaceWith(c);cv=c;document.body.classList.add('gl');layout();if(scene){if(!r3.threaded)buildScene(scene.provisional);else load3D();}
     c.addEventListener('click',function(e){var b=c.getBoundingClientRect(),i=r3.pick((e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height);if(i>=0&&pick<0&&cur.names&&curU()<LOCK)doPick(i);});}
+  let retries=0;
+  function restart(){
+    document.body.classList.remove('unavailable');
+    document.querySelector('#boot small').textContent='Connecting to 3D…';
+    window.dispatchEvent(new Event('restart3d'));
+  }
+  document.getElementById('retry').onclick=restart;
   function drop3D(){
-    r3?.stop?.();loading=false;r3=null;window.R3=null;
+    r3?.stop?.();loading=true;r3=null;window.R3=null;
     if(cv!==cv2)cv.replaceWith(cv2);
-    cv=cv2;document.body.classList.remove('gl','loading3d');document.body.classList.add('lite');
-    layout();if(cur.names)buildScene(cur.simSeed==null);
+    cv=cv2;document.body.classList.remove('gl');document.body.classList.add('loading3d');
+    layout();
+    const label=document.querySelector('#boot small');
+    if(retries++===0){
+      label.textContent='Restoring 3D…';
+      setTimeout(restart,1200);
+    }else{
+      label.textContent='Could not load 3D';
+      document.body.classList.add('unavailable');
+    }
   }
   window.addEventListener('r3failed',e=>{console.warn('3D unavailable',e.detail);drop3D()});
   window.addEventListener('r3timing',({detail:d})=>{
@@ -503,14 +526,21 @@ function startLive(){
     var T=nowT(),n=Math.floor(T/CYC),u=T-n*CYC;
     if(n!==cur.n){newCycle(n);firstAt=Date.now();}
     if(!cur.names&&!serverMode&&Date.now()-firstAt>4500)fallbackPlan(n);
-    if(!cur.names&&serverMode&&Date.now()-firstAt>6000)fallbackPlan(n);   /* сервер молчит: не оставляем пустой экран */
+    if(!cur.names&&serverMode&&Date.now()-firstAt>1500&&!document.body.classList.contains('unavailable')){
+      const wait='Next grid in '+Math.ceil(CYC-u)+'s';
+      statusEl.textContent=wait;
+      if(loading||document.body.classList.contains('loading3d'))document.querySelector('#boot small').textContent=wait;
+    }
+    if(scene&&r3&&(u<LOCK||u>START+vtOf(scene.tf)+2.2)&&performance.now()/1000-lastF<.08){
+      requestAnimationFrame(frame);return;
+    }
     if(scene&&scene.live){
       var ui,tt=u-(START-TSTART),fin=TSTART+vtOf(scene.tf);
       var secs=Math.max(0,Math.ceil(LOCK-u));
       if(u<LOCK)ui={l1:pick>=0?'Your bet: '+cur.names[pick]:'Pick a racer',l2:'Bets close in '+secs+'s'};
-      else if(u<START)ui={l1:pick>=0?'Your bet: '+cur.names[pick]:'Bets closed',l2:'Race starts now'};
+      else if(u<START)ui={l1:pick>=0?'Your bet: '+cur.names[pick]:'Bets closed',l2:'Start in '+Math.ceil(START-u)+'s'};
       else if(tt<fin)ui={l1:pick>=0?'Your bet: '+cur.names[pick]:'Race on',l2:''};
-      else ui={l1:'Winner: '+scene.names[scene.win],c1:COLORS[scene.win],l2:'Next race in '+Math.max(0,Math.ceil(CYC-u))+'s'};
+      else ui={l1:'Winner: '+scene.names[scene.win],c1:COLORS[scene.win],l2:'Next start in '+Math.ceil(CYC-u+START)+'s'};
       scene.ui=ui;scene.pick=pick;scene.noPanel=compact;
       if(scene.provisional&&u>=LOCK&&serverMode)ui.l1='Locking…';
       var vt_=scene.provisional?Math.min(tt,TSTART):Math.min(tt,fin+2.2),rt_=rtOf(vt_),now_=performance.now()/1000,dt_=Math.min(.1,now_-(lastF||now_));
@@ -521,9 +551,10 @@ function startLive(){
         else if(r3.threaded){/* Worker adapts to actual GPU frame time. */}
         else if(lastF&&now_-lastF<.5){if(now_-lastF>.03)slowN++;else okN++;if(slowN+okN>=90&&q.get('hq')!=='1'){if(slowN>45){if(wantDpr>1.25)wantDpr=Math.max(1,wantDpr-.5);else if(!r3.lower()&&wantDpr>.6)wantDpr=Math.max(.6,wantDpr-.2);}slowN=okN=0;}}
         if(r3&&!r3.threaded)document.body.classList.remove('loading3d');
-      }else if(!loading)draw(vt_);
+      }
       if(!compact&&r3){
-        const status=u<LOCK?ui.l1+' · '+secs+'s':rt_>=scene.tf&&RES?.n===cur.n?(RES.win?'+'+RES.pts+' pts':RES.outcome):'';
+        const status=u<LOCK?ui.l1+' · '+secs+'s':u<START?ui.l2:tt>=fin?
+          (RES?.n===cur.n?(RES.win?'+'+RES.pts+' pts':RES.outcome)+' · ':'')+'Next start in '+Math.ceil(CYC-u+START)+'s':'';
         if(statusEl.textContent!==status)statusEl.textContent=status;
       }
       lastF=now_;
@@ -531,7 +562,7 @@ function startLive(){
       if(sim)for(var bi=0;bi<8;bi++)btns[bi].classList.toggle('dead',sim.t>0.2&&!!sim.ms[bi].dead);
       if(u<LOCK&&btns[0].disabled&&pick<0&&cur.names)paintBtns();
       if(u>=LOCK&&!btns[0].disabled)paintBtns();
-    }else if(!r3){cv.getContext('2d').fillStyle='#000';}
+    }
     requestAnimationFrame(frame);
   })();
 }

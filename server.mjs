@@ -37,7 +37,7 @@ vm.runInNewContext(readFileSync(join(ROOT, 'engine.js'), 'utf8'), engineCtx, { t
 const EN = engineCtx.CPEngine;
 import './racecore.js';
 const RC = globalThis.CPRace;
-const RACE = { CYC: 40, LOCK: 7, START: 10, LEN: RC.DEFLEN, TMIN: 21, TMAX: 26, PTS: 7 };   // цикл 40 с: ставки до 7-й секунды, гонка с 10-й
+const RACE = { ...RC.liveClock, LEN: RC.DEFLEN, TMIN: 21, TMAX: 26, PTS: 7 };
 RC.setLen(RACE.LEN);
 const SCORED = ['chart', 'rekt', 'race'];  // для road очков нет: раунд там конечный и у каждого свой
 const GRACE = 0.35;                // запас секунд на задержку сети после закрытия приёма прогнозов
@@ -261,7 +261,8 @@ const NAME_SKIP = new Set(['admin', 'mod', 'mods', 'moderator', 'up', 'down', 'g
 let race = null;                       // текущий цикл
 let raceWords = new Map();             // слово -> Set(токены): кандидаты на следующий цикл
 let prevWinner = null;
-const raceCycle = (nowMs) => Math.floor((nowMs - EN.EPOCH * 1000) / (RACE.CYC * 1000));
+const raceEpochMs = (EN.EPOCH - RACE.offset) * 1000;
+const raceCycle = (nowMs) => Math.floor((nowMs - raceEpochMs) / (RACE.CYC * 1000));
 function raceNominate(token, word) {
   if (!NAME_RE.test(word) || /^[0-9_]+$/.test(word) || NAME_BLOCK.test(word) || NAME_SKIP.has(word)) return;
   let set = raceWords.get(word);
@@ -279,7 +280,7 @@ function raceRoster(n, words) {
   for (const w of pool) if (names.length < 8 && !names.includes(w)) names.push(w);
   return names;
 }
-function raceMsg(r) { return { t: 'round', n: r.n, names: r.names, startMs: EN.EPOCH * 1000 + r.n * RACE.CYC * 1000, cyc: RACE.CYC, lock: RACE.LOCK, start: RACE.START, len: RACE.LEN, champ: r.champ }; }
+function raceMsg(r) { return { t: 'round', n: r.n, names: r.names, startMs: raceEpochMs + r.n * RACE.CYC * 1000, cyc: RACE.CYC, lock: RACE.LOCK, start: RACE.START, len: RACE.LEN, champ: r.champ }; }
 function raceLockMsg(r) { return { t: 'rlock', n: r.n, simSeed: r.plan.simSeed, len: RACE.LEN }; }
 function raceEndMsg(r) { return { t: 'rend', n: r.n, win: r.names[r.plan.win], tf: r.plan.tf }; }
 function raceBroadcast(obj) { broadcastGame('race', obj); }
@@ -298,8 +299,8 @@ function racePlanDone(r) {
 }
 function raceTick() {
   const nowMs = Date.now(), n = raceCycle(nowMs);
-  const u = (nowMs - EN.EPOCH * 1000) / 1000 - n * RACE.CYC;
-  if (!race || race.n !== n) { if (race && !race.ended) raceFinish(race); raceBegin(n, u > 2.5); }
+  const u = (nowMs - raceEpochMs) / 1000 - n * RACE.CYC;
+  if (!race || race.n !== n) { if (race && !race.ended) raceFinish(race); raceBegin(n, u > RACE.LOCK - 4); }
   if (race.skip) return;
   if (!race.locked && u >= RACE.LOCK) {
     race.it.max = Math.min(race.it.max, race.it.v + 6);
@@ -327,7 +328,7 @@ function raceFinish(r) {
   pastRaces.unshift({ n: r.n, names: r.names, simSeed: r.plan.simSeed, len: RACE.LEN, win: r.names[r.plan.win], tf: +r.plan.tf.toFixed(2) }); if (pastRaces.length > 60) pastRaces.length = 60;
 }
 function acceptRacePick(ws, idx) {
-  if (!race || race.locked || (Date.now() - EN.EPOCH * 1000) / 1000 - race.n * RACE.CYC >= RACE.LOCK) return 'late';
+  if (!race || race.locked || (Date.now() - raceEpochMs) / 1000 - race.n * RACE.CYC >= RACE.LOCK) return 'late';
   if (!Number.isInteger(idx) || idx < 0 || idx > 7) return 'noscore';
   if (race.picks.has(ws._token)) return 'pickdup';
   race.picks.set(ws._token, idx);

@@ -305,8 +305,8 @@ export async function createRace3D({ canvas, quality = 2 }) {
       txt('coinplay.com',0,19,83,'#ffffff',{st:0});
       g.restore();
       cap(S.names[S.win].toUpperCase(),540,H*.78,short?51:66,COL[S.win]);
-    }else if(rt>=-1.5&&rt<.42){
-      const green=rt>=0, lit=Math.floor((rt+1.5)*2)+1;
+    }else if(rt>=(clip?-1.5:-3)&&rt<.42){
+      const green=rt>=0, lit=Math.floor(rt*(clip?2:1))+4;
       g.save();
       g.globalAlpha=1-sm((rt-.22)/.2);
       g.translate(W/2,H*.205);
