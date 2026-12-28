@@ -12,7 +12,18 @@ html,body{margin:0;background:#000}canvas{display:block;height:100vh}
 /* Full chronological replay. Only time scaling changes. */
 import { createRace3D } from './tokyo3d.js';
 const C = window.CPRace, cv = document.getElementById('out'), E = await createRace3D({ canvas: cv, quality: 2 }); let S, tl, raceV, dur;
-const rtOf = (t) => { let s = tl[0]; for (const x of tl) if (t >= x.v0 - 1e-9) s = x; return [s.r0 + (t - s.v0) * s.f, s]; };
+// Ease into action replays. Integrating a linear speed ramp preserves
+// both adjoining timestamps. Keep start and finish frame-exact.
+const rtOf = t => {
+  let s=tl[0];
+  for(const x of tl)if(t>=x.v0-1e-9)s=x;
+  let rt=s.r0+(t-s.v0)*s.f;
+  for(let i=2;i<tl.length-1;i++){
+    const a=tl[i-1],b=tl[i],w=Math.min(.115,a.len/2,b.len/2),d=t-b.v0;
+    if(Math.abs(d)<w)rt+=(b.f-a.f)*(w-Math.abs(d))**2/(4*w);
+  }
+  return [rt,s];
+};
 const vtOf = (rt) => { for (const s of tl) if (rt >= s.r0 - 1e-9 && rt < s.r0 + s.len * s.f) return s.v0 + (rt - s.r0) / s.f; return null; };
 window.setup = (o) => {
   let { names, simSeed, len } = o; const seed = o.seed | 0;
@@ -22,7 +33,7 @@ window.setup = (o) => {
   // Reserve 1.5 s for the start lights, then follow every simulation tick.
   raceV=1.5;
   const finish=21.75, finishSlow=.60, slowRate=.4;
-  const stabs=S.stabs.filter(e=>e.t>.3&&e.t<S.tf-1.1)
+  const stabs=[...S.stabs,...S.falls].sort((a,b)=>a.t-b.t).filter(e=>e.t>.3&&e.t<S.tf-1.1)
     .filter((e,i,all)=>!i||e.t-all[i-1].t>.8);
   const cuts=stabs.map(e=>[e.t-.09,e.t+.2,.55]);
   cuts.push([S.tf-finishSlow,S.tf,slowRate]);
@@ -38,10 +49,10 @@ window.setup = (o) => {
   }
   until('grid',0,1);
   for(const [a,b,f] of cuts){until('run',a,normalRate);until('slow',b,f)}
-  until('end',S.tf+1.6,.8);
+  until('end',S.tf+1.6,.5);
   dur=Math.round(v*30)/30;
   return {simSeed,len,seed,duration:dur,raceStart:raceV,winner:names[S.win],
-    finish:vtOf(S.tf),gap:S.gap,kills:S.stabs.filter(e=>e.t<S.tf).length,
+    finish:vtOf(S.tf),gap:S.gap,falls:S.falls,kills:[...S.stabs,...S.falls].filter(e=>e.t<S.tf).length,
     leads:S.full.leadChanges,names,timeline:tl};
 };
 window.renderFrame=t=>{

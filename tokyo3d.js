@@ -119,7 +119,8 @@ export async function createRace3D({ canvas, quality = 2 }) {
       const gp = new THREE.Group(); gp.position.set(X(p.x), 0, p.y); let gm = null;
       if (p.b) {
         const b = new THREE.Mesh(new THREE.CylinderGeometry(p.r, p.r * 1.1, 12, 28), std({ color: '#15151d', roughness: .25, metalness: .6 })); b.position.y = 6; b.castShadow = true;
-        gm = std({ color: pal.b, emissive: pal.b, emissiveIntensity: .45 }); const t = new THREE.Mesh(new THREE.TorusGeometry(p.r - 1, 2.2, 10, 32), gm); t.rotation.x = Math.PI / 2; t.position.y = 12.5; gp.add(b, t);
+        gm = std({ color: pal.b, emissive: pal.b, emissiveIntensity: .45 }); const t = new THREE.Mesh(new THREE.TorusGeometry(p.r - 1, 2.2, 10, 32), gm); t.rotation.x = Math.PI / 2; t.position.y = 12.5; const lid=new THREE.Mesh(new THREE.SphereGeometry(p.r*.94,24,12),std({color:pal.b,metalness:.22,roughness:.27}));
+        lid.scale.y=.48;lid.position.y=12;gp.add(b,t,lid);
       } else { const b = new THREE.Mesh(new THREE.CylinderGeometry(p.r * .85, p.r, 15, 20), std({ color: '#f1f4fb', metalness: .15, roughness: .22 })); b.position.y = 7.5; b.castShadow = true; const t = new THREE.Mesh(new THREE.SphereGeometry(p.r * .85, 18, 10, 0, 6.2832, 0, 1.571), b.material); t.position.y = 15; gp.add(b, t); }
       sc.add(gp); o.pegs.push({ gp, gm, p });
     });
@@ -134,7 +135,7 @@ export async function createRace3D({ canvas, quality = 2 }) {
       const w = p.k === 'warp', c = w ? '#2bff9a' : '#ff2e4d', gp = new THREE.Group(); gp.position.set(X(p.x), 1, p.y);
       const d = new THREE.Mesh(new THREE.CircleGeometry(p.r, 36), glow('#020204')); d.rotation.x = -Math.PI / 2; gp.add(d); const rs = [];
       for (let i = 0; i < 3; i++) { const t = new THREE.Mesh(new THREE.TorusGeometry(p.r * (1.05 - i * .3), 1.7 - i * .35, 8, 40, 5), glow(c)); t.rotation.x = Math.PI / 2; t.position.y = 3 - i * 1.4; gp.add(t); rs.push(t); }
-      sc.add(gp); o.ports.push({ rs, w, p });
+      sc.add(gp); o.ports.push({ gp, rs, w, p });
     });
     tr.knives.forEach((k) => { const m = knifeMesh(); m.position.set(X(k.x), 16, k.y); sc.add(m); const d = new THREE.Mesh(new THREE.RingGeometry(12, 15, 32), glow('#ff2e4d')); d.rotation.x = -Math.PI / 2; d.position.set(X(k.x), .8, k.y); sc.add(d); o.knives.push({ m, d }); });
     const ck = tex(512, 64, (c, w, h) => { for (let i = 0; i < 16; i++) for (let j = 0; j < 2; j++) { c.fillStyle = (i + j) % 2 ? '#fff' : '#08080c'; c.fillRect(i * w / 16, j * h / 2, w / 16, h / 2); } });
@@ -159,6 +160,7 @@ export async function createRace3D({ canvas, quality = 2 }) {
     const LEN = cfg.len; C.setLen(LEN); const a = C.analyze(cfg.simSeed, cfg.deg), full = C.newSim(cfg.simSeed, cfg.deg); C.advance(full, a.tf + 2.4);
     if(old){dispose(old);old=null} if (S) old = S.o;
     S = { ...cfg, LEN, win: a.win, tf: a.tf, gap: a.gap, ev: full.ev, ev3: full.ev3, ev2: full.ev2, full, pal: PAL.find((p) => p.id === cfg.pal) || palOf(cfg.seed) };
+    S.falls=full.ev3.filter(e=>e.k==='pit'&&e.t<a.tf);
     S.runner=full.ms.filter(m=>m.fin!==null&&m.id!==a.win).sort((a,b)=>a.fin-b.fin)[0];
     S.stabs = full.ev3.filter((e) => e.k === 'stab' && e.t < a.tf + 1); S.fxEv = full.ev3.filter((e) => FX[e.k]);
     const sp = cfg.speech || [], keep = []; let last = -9; for (const x of sp) { const pri = S.stabs.some((s) => Math.abs(s.t - x.t) < .2); if (x.text.length < 22 && x.t - last > (pri ? .5 : 1.7) && x.t < a.tf - .9) { keep.push(x); last = x.t; } } S.speech = keep;
@@ -187,13 +189,21 @@ export async function createRace3D({ canvas, quality = 2 }) {
     const ly=pos[lead][1], end=sm((rt-S.tf+1.15)/.9);
     let focus=0,tx=0,tz=0;
     for(const e of S.stabs){let q=tease?(e===st.hero?1:0):sm((rt-e.t+.6)/.45)*(1-sm((rt-e.t-.24)/.6));if(q>focus){focus=q;let m=sim.ms[e.id],v=sim.ms[e.v];tx=X((m.x+v.x)/2);tz=(m.y+v.y)/2;}}
+    // Keep the leaders in frame for eliminations far behind the pack.
+    focus*=.68*(1-sm((Math.abs(tz-ly)-65)/160));
+    for(const e of S.falls){
+      const f=.48*sm((rt-e.t+.52)/.48)*(1-sm((rt-e.t-.23)/.55))*(1-sm((ly-e.y-55)/120));
+      if(f>focus){focus=f;tx=X(e.x);tz=e.y}
+    }
+    const dt=cl(st.dt||1/30,.001,.1);
     let targetY=ly-44+focus*(tz+4-ly+44);
     if(tease||S.cy===null||Math.abs(S.cy-targetY)>220)S.cy=targetY;
-    S.cy+=(targetY-S.cy)*.26;
-    let cy=S.cy+end*(Math.min(S.LEN+40,ly-8)-S.cy),cx=focus*tx*.9+end*X(sim.ms[S.win].x)*.74;
+    S.cy+=cl((targetY-S.cy)*(1-Math.exp(-9*dt)),-115*dt,370*dt);
+    S.aim=(S.aim??0)+(tx*focus*.9-(S.aim??0))*(1-Math.exp(-8*dt));
+    let cy=S.cy+end*(Math.min(S.LEN+40,ly-8)-S.cy),cx=S.aim*(1-end)+end*X(sim.ms[S.win].x)*.74;
     const low=.5+.5*Math.cos(t*1.14),d=1.19-.5*focus-.58*end;
     const shift=cl(pos[lead][0]*.37,-29,29);
-    S.pan=(S.pan||0)*.86+shift*.14;
+    S.pan=(S.pan||0)+(shift-(S.pan||0))*(1-Math.exp(-4.5*dt));
     cx+=S.pan*(1-focus)*(1-end);
     if(tease)cx*=.4;
     if(done)cx+=sm((rt-S.tf)/.45)*(pos[S.win][0]-cx);
@@ -211,16 +221,30 @@ export async function createRace3D({ canvas, quality = 2 }) {
 
     // трасса
     const st2 = Math.max(0, rt); O.sl.forEach(({ m, q }) => { m.position.x = X(C.slx(q, st2)); }); O.belts.forEach((b) => { b.offset.x = -t * 1.4; }); O.pt.offset.x = -t * 2;
-    O.ports.forEach(({ rs, w }) => rs.forEach((r, i) => { r.rotation.z = t * (w ? 5 : -5) * (1 + i * .4); }));
+    O.ports.forEach(({gp,rs,w},k)=>{
+      const p=sim.tr.ports[k];
+      const size=p.closed?1-sm((rt-p.hit-.19)/.17):sim.pits&&sim.kills>=5?0:1;
+      gp.visible=size>0;gp.scale.setScalar(size);
+      rs.forEach((r,i)=>{r.rotation.z=t*(w?4:-4)*(1+i*.4)});
+    });
     O.pegs.forEach(({ gp, gm, p }) => { if (!gm || Math.abs(p.y - cy) > 400) return; let h = 0; for (let j = S.ev.length - 1; j >= 0; j--) { const e = S.ev[j], a = rt - e.t; if (a < 0) continue; if (a > .25) break; if (Math.abs(e.y - p.y) < R + p.r + 3 && Math.abs(e.x - p.x) < R + p.r + 3) h = Math.max(h, 1 - a / .25); } gm.emissiveIntensity = .45 + h * 4; gp.scale.setScalar(1 + h * .16); });
     O.knives.forEach(({ m, d }, i) => { m.visible = d.visible = !sim.kt[i]; m.rotation.set(-1.1, 0, t * 3); m.position.y = 17 + Math.sin(t * 5) * 3; d.scale.setScalar(1 + .15 * Math.sin(t * 9)); });
     // шарики
     S.mb.forEach((b, i) => {
       const m = sim.ms[i]; let x, y, z; b.gr.visible = true; b.gr.scale.setScalar(1); b.ball.quaternion.copy(S.q[i]);
-      if (m.dead) { const a = rt - m.deadT; if (a > 1.1) { b.gr.visible = false; return; } x = X(m.x) + m.vx * a * .55; z = m.y + 30 * a; y = R + 330 * a - 330 * a * a; b.gr.rotation.set(a * 9, a * 5, a * 7); b.face.quaternion.identity(); }
+      if(m.pit){
+        const age=rt-m.deadT;
+        if(age>=.31){b.gr.visible=false;return}
+        const pull=1-(1-cl(age/.24,0,1))**2, sink=sm(age/.31);
+        x=X(m.x+(m.pit.x-m.x)*pull);z=m.y+(m.pit.y-m.y)*pull;
+        y=R-(R+3)*sink;
+        b.gr.scale.setScalar(1-sink);b.gr.rotation.set(0,0,age*3);
+        b.face.quaternion.copy(cam.quaternion);
+      }else if (m.dead) { const a = rt - m.deadT; if (a > 1.1) { b.gr.visible = false; return; } x = X(m.x) + m.vx * a * .55; z = m.y + 30 * a; y = R + 330 * a - 330 * a * a; b.gr.rotation.set(a * 9, a * 5, a * 7); b.face.quaternion.identity(); }
       else {
         [x, z] = pos[i]; y = R; b.gr.rotation.set(0, 0, 0); if (lobby) y += Math.max(0, Math.sin(t * 5 + i * 1.7)) * (i === st.pick ? 9 : 3.5);
-        for (let j = S.fxEv.length - 1; j >= 0; j--) { const e = S.fxEv[j]; if (e.id !== i || e.k === 'stab') continue; const a = rt - e.t; if (a >= 0 && a < .35) { b.gr.scale.setScalar(.3 + .7 * sm(a / .3)); y += Math.sin(a / .35 * 3.14) * 26; } }
+        for (let j = S.fxEv.length - 1; j >= 0; j--) { const e = S.fxEv[j]; if (e.id !== i || e.k === 'stab') continue; const a = rt - e.t; if(a<0&&a>-.12)b.gr.scale.setScalar(sm(-a/.12));
+        if (a >= 0 && a < .35) { b.gr.scale.setScalar(sm(a / .23)); y += Math.sin(a / .35 * 3.14) * 26; } }
         if (done && i === S.win) y += Math.abs(Math.sin((rt - S.tf) * 6)) * 14; b.face.quaternion.copy(cam.quaternion); b.face.rotateZ(-.18*m.vx/190); b.face.rotateY(-.1*m.vx/190);
       }
       b.gr.position.set(x, y, z);
@@ -239,7 +263,7 @@ export async function createRace3D({ canvas, quality = 2 }) {
     O.spk.count = n; O.spk.instanceMatrix.needsUpdate = true; if (O.spk.instanceColor) O.spk.instanceColor.needsUpdate = true;
     cam.updateMatrixWorld(); const clip=st.hud==='clip', elapsed=clip?t:rt, total=clip?st.finish:S.tf;
     const windowAt=(start,len)=>sm((elapsed-start)/.24)*sm((start+len-elapsed)/.28);
-    const marks=[windowAt(clip?3.2:1.7,1.9),windowAt(total*.72,1.95)];
+    const marks=[windowAt(clip?3.2:1.7,1.9)];
     O.renderCity(ren,cam,cy,marks,Q.lvl);ren.render(O.sc, cam); if (old) { dispose(old); old = null; }
 
     // композит
@@ -255,6 +279,21 @@ export async function createRace3D({ canvas, quality = 2 }) {
       placed.push([x,y]);cap(S.names[i].toUpperCase(),x,y,lobby?29:36,COL[i]);
     }
     if(done){
+      // Keep the sponsor locked to the winner shot, clear of the track.
+      const age=clip?t-total:rt-S.tf;
+      g.save();
+      g.globalAlpha=sm(age/.18);
+      g.translate(W/2,H*(short?.16:.185));
+      const scale=(short?.82:1)*(.96+.04*sm(age/.25));g.scale(scale,scale);
+      const bg=g.createLinearGradient(0,-82,0,82);
+      bg.addColorStop(0,'#1c2945');bg.addColorStop(1,'#060b18');
+      g.fillStyle=bg;g.strokeStyle='#b8d7ff';g.lineWidth=2;
+      g.shadowColor='#080c22';g.shadowBlur=22;
+      rr(-353,-82,706,164,26);g.fill();g.stroke();g.shadowBlur=0;
+      g.fillStyle='#ccff32';for(const side of [-1,1])g.fillRect(side*179-39,-47,78,4);
+      txt('RACE SPONSOR',0,-44,25,'#ccff32',{st:0});
+      txt('coinplay.com',0,19,83,'#ffffff',{st:0});
+      g.restore();
       cap(S.names[S.win].toUpperCase(),540,H*.78,short?51:66,COL[S.win]);
     }else if(rt>=-1.5&&rt<.42){
       const green=rt>=0, lit=Math.floor((rt+1.5)*2)+1;

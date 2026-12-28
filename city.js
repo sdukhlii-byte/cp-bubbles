@@ -50,7 +50,7 @@ export function city(sc,LEN,map,tex,glow,std,rand){
  let a=c.createLinearGradient(0,0,0,h);a.addColorStop(0,'#24365b');a.addColorStop(.8,'#080e23');c.fillStyle=a;c.fillRect(0,0,w,h);c.fillStyle='white';c.font='182px Hud';c.textAlign='center';c.textBaseline='middle';c.shadowColor='#88bbff';c.shadowBlur=10;c.fillText('coinplay.com',735,122);c.fillStyle='#ccff32';c.translate(1380,112);c.rotate(.52);c.beginPath();c.roundRect(-20,-48,40,96,20);c.fill();
  });
  const signs=[];
- for(let z of [1090,1840]){
+ for(let z of [1090]){
  const group=new T.Group();sc.add(group);group.position.z=z;signs.push(group);group.visible=false;
  function beam(m,x,y,w,h,d,zz=0,rz=0){let a=new T.Mesh(box,m.clone());a.scale.set(w,h,d);a.position.set(x,y,zz);a.rotation.z=rz;group.add(a)}
  for(let s of [-1,1]){

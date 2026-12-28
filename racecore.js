@@ -12,6 +12,8 @@ function clamp(x,a,b){return x<a?a:x>b?b:x;}
 function tri(x){x=x-Math.floor(x);return x<0.5?x*2:2-x*2;}
 
 /* ---------- трасса ---------- */
+// Bit 32 versions the rules without changing the layout RNG or old replay IDs.
+var PIT_RULES=4294967296;
 function buildTrack(seed){
   var rng=mulberry32((seed>>>0)^0x51ed270b),pegs=[],segs=[],sl=[],pads=[],ports=[],zones=[],y=170,row=0,i,W9=[],tw=0;
   for(i=0;i<9;i++){W9.push(0.25+rng()*1.75);tw+=W9[i];}
@@ -57,6 +59,14 @@ function buildTrack(seed){
   ports.push({x:WW/2,y:LEN-230,r:20,k:'oops',dy:-130,ex:WW/2});
   pads.push({x:WW/2,y:LEN-120,w:70});
   var knives=[];for(i=0;i<3;i++)knives.push({x:40+rng()*(WW-80),y:LEN*(0.2+i*0.22+rng()*0.1)});
+  if(seed>=PIT_RULES){
+    // Leave room for entry. Keep the final trap clear of moving barriers.
+    ports=ports.filter(function(p){
+      return !sl.some(function(q){return Math.abs(q.y-p.y)<p.r+R+q.th;}) &&
+        !pegs.some(function(q){return (p.x-q.x)**2+(p.y-q.y)**2<(p.r+q.r+R)**2;}) &&
+        !segs.some(function(q){return p.y>Math.min(q.y1,q.y2)-p.r-R&&p.y<Math.max(q.y1,q.y2)+p.r+R;});
+    }).map(function(p){return {x:p.x,y:p.y,r:p.r,k:'pit'};});
+  }
   return {pegs:pegs,segs:segs,sl:sl,pads:pads,ports:ports,zones:zones,knives:knives};
 }
 function slx(s,t){return s.x0+(s.x1-s.x0)*tri(t*s.sp+s.ph);}
@@ -65,7 +75,7 @@ function slx(s,t){return s.x0+(s.x1-s.x0)*tri(t*s.sp+s.ph);}
 function newSim(seed,deg){
   var rng=mulberry32((seed>>>0)^0x7e57ab1e),tr=buildTrack(seed),ms=[],i;
   for(i=0;i<8;i++)ms.push({x:30+(i%4)*(WW-60)/3,y:44+(i>>2)*30+rng()*3,vx:(rng()-0.5)*14,vy:0,fin:null,trail:[],id:i,used:{},pt:-9,allin:0,knife:0,dead:0,deadT:0});
-  return {seed:seed,deg:deg||[],ev3:[],t:0,tr:tr,ms:ms,camY:60,ev:[],ev2:[],kt:{},y2:0,kills:0,rp:null,lastOv:-9,cool:{},lead:-1,leadChanges:0,order:[],lastLeadAt:-9,finN:0,tick:0,stuck:{}};
+  return {pits:seed>=PIT_RULES,seed:seed,deg:deg||[],ev3:[],t:0,tr:tr,ms:ms,camY:60,ev:[],ev2:[],kt:{},y2:0,kills:0,rp:null,lastOv:-9,cool:{},lead:-1,leadChanges:0,order:[],lastLeadAt:-9,finN:0,tick:0,stuck:{}};
 }
 function segHit(m,ax,ay,bx,by,th,e,vsx,sim){
   var dx=bx-ax,dy=by-ay,l2=dx*dx+dy*dy,tt=l2>0?((m.x-ax)*dx+(m.y-ay)*dy)/l2:0;tt=clamp(tt,0,1);
@@ -115,7 +125,15 @@ function step(sim){
     for(k=0;k<tr.knives.length;k++){var kn=tr.knives[k];if(sim.kt[k]||m.knife>t||Math.abs(m.y-kn.y)>R+8)continue;var kdx=m.x-kn.x,kdy=m.y-kn.y;if(kdx*kdx+kdy*kdy<(R+9)*(R+9)){sim.kt[k]=1;m.knife=t+6;sim.ev3.push({t:t,id:i,k:'knife'});}}
     for(k=0;k<tr.pads.length;k++){var pd=tr.pads[k];if(m.used['p'+k])continue;if(Math.abs(m.y-pd.y)<9&&Math.abs(m.x-pd.x)<pd.w/2){m.used['p'+k]=1;m.vy+=170;sim.ev3.push({t:t,id:i,k:'boost'});}}
     for(k=0;k<tr.ports.length;k++){var po=tr.ports[k];if(t-m.pt<1.5||m.used['q'+k]||Math.abs(m.y-po.y)>po.r)continue;var pdx=m.x-po.x,pdy=m.y-po.y;
-      if(pdx*pdx+pdy*pdy<po.r*po.r){m.pt=t;m.used['q'+k]=1;m.x=clamp(po.ex,R,WW-R);m.y=po.y+po.dy;m.vx*=0.5;sim.ev3.push({t:t,id:i,k:po.k});m.trail.length=0;break;}}
+      if(pdx*pdx+pdy*pdy<po.r*po.r){
+        if(sim.pits){
+          if(po.closed||m.fin!==null||sim.kills>=5)continue;
+          po.closed=true;po.hit=t+DT;
+          m.dead=1;m.deadT=t+DT;m.pit=po;m.knife=0;m.trail.length=0;sim.kills++;
+          sim.ev3.push({t:m.deadT,id:i,k:'pit',x:po.x,y:po.y});
+          break;
+        }
+        m.pt=t;m.used['q'+k]=1;m.x=clamp(po.ex,R,WW-R);m.y=po.y+po.dy;m.vx*=0.5;sim.ev3.push({t:t,id:i,k:po.k});m.trail.length=0;break;}}
   }
   for(i=0;i<8;i++)for(j=i+1;j<8;j++){
     var a=ms[i],b=ms[j],ddx=b.x-a.x,ddy=b.y-a.y;if(a.dead||b.dead||ddy>2*R||ddy<-2*R)continue;
@@ -125,7 +143,18 @@ function step(sim){
     var rvn=(b.vx-a.vx)*nnx+(b.vy-a.vy)*nny;
     if(rvn<0){var jn=-(1+0.86)*rvn/2;a.vx-=jn*nnx;a.vy-=jn*nny;b.vx+=jn*nnx;b.vy+=jn*nny;if(-rvn>70)sim.ev.push({t:t,id:i,mag:-rvn*0.8,x:(a.x+b.x)/2,y:(a.y+b.y)/2});}
     var kk=a.knife>t&&b.fin===null&&b.y>150?a:(b.knife>t&&a.fin===null&&a.y>150?b:null);
-    if(kk){var vv=kk===a?b:a;vv.dead=1;vv.deadT=t;vv.vx=(vv.x<WW/2?-1:1)*140;vv.vy=-90;kk.knife=0;sim.kills++;sim.ev3.push({t:t,id:kk.id,k:'stab',v:vv.id});sim.ev.push({t:t,id:kk.id,mag:420,x:vv.x,y:vv.y});}
+    if(kk&&(!sim.pits||sim.kills<5)){var vv=kk===a?b:a;vv.dead=1;vv.deadT=t;vv.vx=(vv.x<WW/2?-1:1)*140;vv.vy=-90;kk.knife=0;sim.kills++;sim.ev3.push({t:t,id:kk.id,k:'stab',v:vv.id});sim.ev.push({t:t,id:kk.id,mag:420,x:vv.x,y:vv.y});}
+  }
+  // A pair impulse can push a marble into a rail. Resolve the residual
+  // penetration before rendering, without applying a second bounce.
+  if(sim.pits)for(i=0;i<8;i++){
+    m=ms[i];if(m.dead)continue;
+    for(k=0;k<tr.pegs.length;k++){
+      var peg=tr.pegs[k],py=m.y-peg.y,pr=R+peg.r;if(Math.abs(py)>=pr)continue;
+      var px=m.x-peg.x,dist=Math.sqrt(px*px+py*py);
+      if(dist>0&&dist<pr){m.x=peg.x+px*pr/dist;m.y=peg.y+py*pr/dist;}
+    }
+    m.x=clamp(m.x,R,WW-R);
   }
   /* финиш, лидер, камера, застрявшие */
   var lead=-1,ly=-1,ay=0,y2=-1;
@@ -133,6 +162,7 @@ function step(sim){
   for(i=0;i<8;i++){m=ms[i];if(m.dead)continue;na++;if(m.fin===null&&m.y>=LEN){m.fin=t+DT;sim.finN++;m.rank=sim.finN;}
     if(m.y>ly){y2=ly;ly=m.y;lead=i;}else if(m.y>y2)y2=m.y;ay+=m.y;
     if(sim.tick%12===0){m.trail.push([m.x,m.y]);if(m.trail.length>9)m.trail.shift();}}
+  if(sim.pits&&sim.lead>=0&&ms[sim.lead].dead)sim.lead=-1;
   if(lead!==sim.lead){if(sim.lead>=0&&ms[lead].y-ms[sim.lead].y>7&&t-sim.lastLeadAt>0.4&&ly>300&&ly<LEN-200){sim.leadChanges++;sim.lastLeadAt=t;}if(sim.lead<0||ms[lead].y-ms[sim.lead].y>7)sim.lead=lead;}
   sim.y2=y2;var target=(ly*0.6+(ay/Math.max(1,na))*0.4)-4;sim.camY+=(target-sim.camY)*0.05;if(sim.camY<ly-120)sim.camY=ly-120;
   if(sim.tick%6===0){
@@ -159,7 +189,7 @@ function analyze(seed,deg){
   var spSum=0,spN=0;
   while(s.finN<3&&s.t<60&&guard++<10000){advance(s,s.t+0.5);if(s.finN<1&&s.t>3){var al=s.ms.filter(function(m){return !m.dead;}).map(function(m){return m.y;}).sort(function(x,y){return y-x;});if(al.length>=5){spSum+=al[0]-al[4];spN++;}}}
   var f=s.ms.map(function(m){return m.fin===null?99:m.fin;}),idx=[0,1,2,3,4,5,6,7].sort(function(a,b){return f[a]-f[b];});
-  var pc=0;s.ev3.forEach(function(x){if((x.k==='warp'||x.k==='oops')&&x.t<f[idx[0]])pc++;});
+  var pc=0;s.ev3.forEach(function(x){if((x.k==='warp'||x.k==='oops'||x.k==='pit')&&x.t<f[idx[0]])pc++;});
   return {win:idx[0],tf:f[idx[0]],gap:f[idx[1]]-f[idx[0]],lc:s.leadChanges,pc:pc,kc:s.kills,fn:s.finN,sp:spN?spSum/spN:0};
 }
 
@@ -207,7 +237,7 @@ function speechList(ev2,ev3,mode,names,tEnd){
     else add(e.t,e.id,'lose',pr.oops.concat(RUG),h);
   }
   /* болтовня между событиями: каждые ~2 с кто-то из живых говорит своё, не перебивая остальных */
-  var dead={};for(i=0;i<ev3.length;i++)if(ev3[i].k==='stab')dead[ev3[i].v]=ev3[i].t;
+  var dead={};for(i=0;i<ev3.length;i++)if(ev3[i].k==='stab')dead[ev3[i].v]=ev3[i].t;else if(ev3[i].k==='pit')dead[ev3[i].id]=ev3[i].t;
   var tt,ci=0;for(tt=2.4;tt<tEnd-0.8;tt+=2.1){
     h=((Math.floor(tt*1000)*2654435761)^(ci*40503))>>>0;ci++;var id=h%8,tries=0;
     while(tries<8&&(dead[id]!==undefined&&dead[id]<=tt+1.1)){id=(id+1)%8;tries++;}
@@ -224,13 +254,13 @@ function speechList(ev2,ev3,mode,names,tEnd){
 function planIter(seed,names,o){
   o=o||{};
   var pers=names.map(function(n){return persOf(n);}),deg=pers.map(function(p){return p==='degen';});
-  var st={v:0,best:null,done:false,max:o.max||60,seed:seed,deg:deg,pers:pers,tmin:o.tmin||21,tmax:o.tmax||28,gmin:0.08,gmax:o.gmax||0.9,lc:o.lc==null?3:o.lc,pcmin:o.pcmin==null?2:o.pcmin};
+  var st={v:0,best:null,done:false,max:o.max||60,seed:seed,deg:deg,pers:pers,tmin:o.tmin||21,tmax:o.tmax||28,gmin:0.08,gmax:o.gmax||0.9,lc:o.lc==null?3:o.lc,pcmin:o.pcmin==null?1:o.pcmin};
   st.next=function(){
     if(st.done)return st;
-    var v=st.v++,a=analyze(st.seed*131+v,st.deg);
+    var v=st.v++,id=PIT_RULES+((st.seed*131+v)>>>0),a=analyze(id,st.deg);
     var score=(a.tf>=st.tmin&&a.tf<=st.tmax?0:10)+(a.gap>=st.gmin&&a.gap<=st.gmax?0:4)+Math.max(0,st.lc-a.lc)+(a.pc>=st.pcmin?0:3)+(a.sp<=230?0:Math.min(6,(a.sp-230)/60))+(a.fn>=3?0:20)+(a.kc>=1?0:2)+(a.kc<=3?0:3);
-    if(!st.best||score<st.best.score)st.best={score:score,v:v,a:a,simSeed:st.seed*131+v};
-    if(score===0||st.v>=st.max)st.done=true;
+    if(!st.best||score<st.best.score)st.best={score:score,v:v,a:a,simSeed:id};
+    if(score<1||st.v>=st.max)st.done=true;
     return st;
   };
   return st;

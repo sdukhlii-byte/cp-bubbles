@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta name="race-build" content="tokyo-grid-v2">
+<meta name="race-build" content="tokyo-pits-v3">
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https: wss:; base-uri 'none'; form-action 'none'">
 <title>Tokyo Night · Coinplay Racing</title>
@@ -199,14 +199,15 @@ function draw(t){
   for(k=0;k<sim.tr.pads.length;k++){var pd=sim.tr.pads[k],pyy=Y(pd.y);if(pyy<150||pyy>900)continue;
     var pw=pd.w*xs;ctx.fillStyle='rgba(61,220,151,0.25)';ctx.fillRect(X(pd.x)-pw/2,pyy-9,pw,18);ctx.strokeStyle='#3ddc97';ctx.lineWidth=2.4;ctx.strokeRect(X(pd.x)-pw/2,pyy-9,pw,18);
     ctx.fillStyle='#3ddc97';ctx.font='800 16px '+FONT;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('»  »  »',X(pd.x),pyy+1);}
-  for(k=0;k<sim.tr.ports.length;k++){var po=sim.tr.ports[k],ppy=Y(po.y);if(ppy<130||ppy>920)continue;var pcol=po.k==='warp'?'#3ddc97':'#ff4d6d',pr2=po.r*xs;
+  for(k=0;k<sim.tr.ports.length;k++){var po=sim.tr.ports[k],ppy=Y(po.y);if(po.closed||sim.kills>=5||ppy<130||ppy>920)continue;var pcol=po.k==='warp'?'#3ddc97':'#ff4d6d',pr2=po.r*xs;
     ctx.save();ctx.translate(X(po.x),ppy);for(var ri=0;ri<3;ri++){ctx.strokeStyle=pcol;ctx.globalAlpha=0.9-ri*0.25;ctx.lineWidth=3;ctx.beginPath();ctx.ellipse(0,0,pr2*(1-ri*0.28),pr2*(1-ri*0.28)*0.9,t*(po.k==='warp'?4:-4)+ri,0.3,5.3);ctx.stroke();}
-    ctx.globalAlpha=1;ctx.fillStyle=pcol;ctx.font='800 '+Math.round(pr2*0.9)+'px '+FONT;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(po.k==='warp'?'+':'?',0,1);ctx.font='800 14px '+FONT;ctx.lineWidth=3.5;ctx.lineJoin='round';ctx.strokeStyle='#0a0c10';ctx.strokeText(po.k==='warp'?'PUMP':'RUG',0,pr2+13);ctx.fillText(po.k==='warp'?'PUMP':'RUG',0,pr2+13);ctx.restore();}
+    ctx.globalAlpha=1;ctx.fillStyle=pcol;ctx.font='800 '+Math.round(pr2*0.9)+'px '+FONT;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(po.k==='pit'?'↓':po.k==='warp'?'+':'?',0,1);ctx.font='800 14px '+FONT;ctx.lineWidth=3.5;ctx.lineJoin='round';ctx.strokeStyle='#0a0c10';ctx.strokeText(po.k==='pit'?'':po.k==='warp'?'PUMP':'RUG',0,pr2+13);ctx.fillText(po.k==='pit'?'':po.k==='warp'?'PUMP':'RUG',0,pr2+13);ctx.restore();}
   /* coinplay.com: два раза за гонку, поверх препятствий и под шариками, чтобы успеть прочитать */
-  [0.24,0.76].forEach(function(fr,bi){var dyy=Y(LEN*(fr+(((sc.simSeed*(bi+3)*2654435761)>>>0)/4294967296-0.5)*0.05));if(dyy>150&&dyy<880){ctx.save();ctx.translate(W/2,dyy);ctx.rotate(bi%2?0.05:-0.05);ctx.textAlign='center';ctx.textBaseline='middle';fitText(sc.url,'900',92,470);ctx.lineJoin='round';ctx.lineWidth=9;ctx.strokeStyle='rgba(4,6,10,0.5)';ctx.strokeText(sc.url,0,0);ctx.fillStyle='rgba(255,255,255,0.4)';ctx.fillText(sc.url,0,0);ctx.lineWidth=2.5;ctx.strokeStyle=sk.acc;ctx.globalAlpha=0.95;ctx.strokeText(sc.url,0,0);ctx.restore();}});
+  [0.24].forEach(function(fr,bi){var dyy=Y(LEN*(fr+(((sc.simSeed*(bi+3)*2654435761)>>>0)/4294967296-0.5)*0.05));if(dyy>150&&dyy<880){ctx.save();ctx.translate(W/2,dyy);ctx.rotate(bi%2?0.05:-0.05);ctx.textAlign='center';ctx.textBaseline='middle';fitText(sc.url,'900',92,470);ctx.lineJoin='round';ctx.lineWidth=9;ctx.strokeStyle='rgba(4,6,10,0.5)';ctx.strokeText(sc.url,0,0);ctx.fillStyle='rgba(255,255,255,0.4)';ctx.fillText(sc.url,0,0);ctx.lineWidth=2.5;ctx.strokeStyle=sk.acc;ctx.globalAlpha=0.95;ctx.strokeText(sc.url,0,0);ctx.restore();}});
   /* финиш */
   var fy=Y(LEN);if(fy>150&&fy<900){for(k=0;k<20;k++){ctx.fillStyle=(k%2)?'#fff':'#0a0c10';ctx.fillRect(20+k*(W-40)/20,fy-6,(W-40)/20,6);ctx.fillStyle=(k%2)?'#0a0c10':'#fff';ctx.fillRect(20+k*(W-40)/20,fy,(W-40)/20,6);}
     fillRR(W/2-50,fy+14,100,28,8,'rgba(8,11,16,0.92)');ctx.fillStyle='#fff';ctx.font='800 17px '+FONT;ctx.textAlign='center';ctx.textBaseline='middle';fitText('FINISH','800',17,206);ctx.fillText('FINISH',W/2,fy+28);}
+  if(rt>=sc.tf){fillRR(W/2-160,162,320,58,14,'#071024');ctx.fillStyle='#fff';ctx.font='900 38px '+FONT;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('coinplay.com',W/2,191);}
   /* старт: ворота */
   if(rt<=0.0){var gy=Y(58);ctx.fillStyle='#ff4d6d';ctx.fillRect(20,gy,W-40,5);}
   /* шарики: сзади вперёд по y, лидер сверху */
@@ -218,6 +219,7 @@ function draw(t){
   }
   ctx.globalAlpha=1;
   for(k=0;k<8;k++){var mk=sim.ms[ord[k]],idx=ord[k];
+    if(mk.pit)continue;
     if(mk.dead){var dag=rt-mk.deadT;if(dag<0||dag>1.4)continue;
       var fx=mk.x+mk.vx*dag,fy2=mk.y-90*dag+420*dag*dag;ctx.globalAlpha=Math.max(0,1-dag/1.4);
       drawMarble({x:0,y:0,vx:0,vy:1},X(fx),Y(fy2),1,COLORS[idx],sc.names[idx],false,rt,sim,true,sc.chars[idx]);ctx.globalAlpha=1;
