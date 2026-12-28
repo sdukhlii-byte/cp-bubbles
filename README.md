@@ -1,5 +1,11 @@
 # Coinplay · Tokyo Night
 
+## Railway
+
+[Tokyo Night](https://cp-bubbles-production.up.railway.app/race.html) · [последние заезды](https://cp-bubbles-production.up.railway.app/race/last.json)
+
+Сервис cp-bubbles подключён к main. Настройки в Railway для production — одна реплика, Serverless выключен, Restart Policy ALWAYS, запуск npm start, проверка HTTP GET / с тайм-аутом 60 секунд. При переносе задайте их в панели сервиса. При перезапуске список последних заездов очищается.
+
 ## Быстрый запуск на Mac
 
 Откройте **Tokyo Night.command** в папке проекта. Он открывает игру на Railway и локальную студию. По умолчанию запись идёт с публичного сервера. Для тестов есть [локальная игра](http://127.0.0.1:18763/race.html) и источник «На этом Mac». Если macOS не даёт запустить файл двойным щелчком, из этой папки в Terminal выполните `npm run local`. Для установки зависимостей после распаковки архива можно использовать `npm ci --include=dev`.
