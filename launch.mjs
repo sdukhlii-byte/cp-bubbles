@@ -32,7 +32,8 @@ try{
  }
  await start('server.mjs',{HOST:'127.0.0.1',PORT:'18763'},game+'/race/last.json',Array.isArray);
  await start('studio.mjs',{STUDIO_PORT:'18764'},studio+'/state',s=>Array.isArray(s.races));
- console.log('Игра '+game+'/race.html\nСтудия '+studio);
- if(process.platform==='darwin'&&!process.argv.includes('--no-open'))spawn('open',[game+'/race.html',studio]);
+ const live=process.env.RACE_URL||'https://cp-bubbles-production.up.railway.app';
+ console.log('Игра '+live+'/race.html\nСтудия '+studio);
+ if(process.platform==='darwin'&&!process.argv.includes('--no-open'))spawn('open',[live+'/race.html',studio]);
  if(children.length)console.log('Оставьте окно открытым. Для остановки нажмите Ctrl+C.');
 }catch(e){stop();console.error(e.message);process.exitCode=1}

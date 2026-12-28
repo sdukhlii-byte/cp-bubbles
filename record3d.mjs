@@ -17,7 +17,7 @@ const out=path.resolve(args.out||'out3d'),fps=Number(args.fps||30);
 if(!(fps>=12&&fps<=60))throw Error('Use 12 to 60 fps');
 fs.mkdirSync(out,{recursive:true});
 const watch=args.watch===true,mode=String(args.music||'rotate');
-const from=args.from||(watch?'http://127.0.0.1:8080':null);
+const from=args.from||(watch?(process.env.RACE_URL||'https://cp-bubbles-production.up.railway.app'):null);
 const pause=ms=>new Promise(r=>setTimeout(r,ms));
 function replay(r){
  const seed=r.n??r.seed,expected=r.win??r.winner;
