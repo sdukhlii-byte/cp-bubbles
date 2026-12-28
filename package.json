@@ -12,7 +12,9 @@
     "test:engine": "node test-engine.mjs",
     "test:score": "node test-score.mjs",
     "test:all": "node test.mjs && node test-engine.mjs && node test-layout.mjs && node test-chat.mjs && node test-score.mjs",
-    "test:layout": "node test-layout.mjs"
+    "test:layout": "node test-layout.mjs",
+    "clips": "node record3d.mjs",
+    "test:race": "node test-race.mjs"
   },
   "dependencies": {
     "ws": "^8.22.0"

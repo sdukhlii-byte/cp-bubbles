@@ -80,7 +80,7 @@ for (const f of ['/server.mjs', '/package.json', '/../etc/passwd', '/node_module
 }
 // без сервера чата страница работает как раньше
 const f = await b.newPage(); const ferr = []; f.on('pageerror', (e) => ferr.push(e.message));
-await f.goto('file:///home/claude/coinplay-road/chart.html?lang=en'); await f.waitForTimeout(500);
+await f.goto(new URL('./chart.html?lang=en', import.meta.url).href); await f.waitForTimeout(500);
 ok(await f.$eval('#chat', (n) => n.hidden).catch(() => true) && ferr.length === 0, 'file://: чата нет, игра без ошибок');
 for (const g of ['rekt', 'index']) { const p = await open('ru', g); ok(await p.isVisible('#chat'), `${g}.html: чат подключается`); }
 await b.close(); srv.kill();

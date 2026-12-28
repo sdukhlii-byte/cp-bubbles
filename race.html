@@ -2,10 +2,15 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'unsafe-inline'; img-src data: blob: https:; connect-src 'self' https: wss:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'unsafe-inline'; img-src data: blob: https:; font-src 'self'; connect-src 'self' https: wss:; base-uri 'none'; form-action 'none'">
 <title>Coinplay Marble Race</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>
+  @font-face{font-family:Hud;src:url(fonts/Montserrat-ExtraBold.ttf);font-display:swap}
+  @font-face{font-family:Big;src:url(fonts/Anton-Regular.ttf);font-display:swap}
+  #snd{display:none;position:fixed;z-index:15;width:38px;height:38px;padding:7px;line-height:0;color:#fff;background:rgba(10,6,18,.78);border:2px solid #c969ff;border-radius:50%;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+  body.live:not(.record) #snd{display:block}
+  body.gl canvas{object-fit:fill!important;cursor:pointer}
   :root{color-scheme:dark}
   html,body{margin:0;background:#000;color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Arial,sans-serif}
   canvas{display:block;height:1920px;width:1080px}
@@ -60,6 +65,7 @@
 </head>
 <body>
 <button id="chtog" type="button"></button>
+<button id="snd" type="button" aria-label="Turn sound on"></button>
 <div id="app">
   <div id="hdr"><div class="l"><b id="h1"></b><i id="h2"></i></div><div class="r"><span id="hs"></span></div></div>
   <canvas id="c"></canvas>
@@ -70,6 +76,15 @@
     <a id="site" target="_blank" rel="noopener">coinplay.com</a>
   </div>
 </div>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+<script type="module">
+/* 3D и звук грузятся отдельно: если WebGL нет или что-то не загрузилось, страница продолжает играть в старой 2D-картинке */
+if(new URLSearchParams(location.search).get('mode')!=='record'){
+  try{var s8=await import('./sound8.js');window.Sound8=s8.createSound();window.Sound8.EVENT=s8.EVENT;}catch(e){console.warn('sound',e);}
+  if(new URLSearchParams(location.search).get('gl')!=='0')try{var m=await import('./race3d.js'),c=document.createElement('canvas');c.id='c3';
+    window.R3={eng:await m.createRace3D({canvas:c,quality:matchMedia('(pointer:coarse)').matches&&!/[?&]hq=1/.test(location.search)?1:2}),cv:c};window.dispatchEvent(new Event('r3ready'));}catch(e){console.warn('3d',e);}
+}
+</script>
 <script src="engine.js"></script>
 <script src="racecore.js"></script>
 <script src="racevis.js"></script>
@@ -83,7 +98,7 @@ var W=540,H=960,LIVEMODE=new URLSearchParams(location.search).get('mode')!=='rec
 var FONT='system-ui,"Segoe UI",Roboto,Arial,"Liberation Sans","DejaVu Sans",sans-serif';
 var BRAND_RE=/^coinplay\.com(\/[A-Za-z0-9_-]{1,24})?$/;
 var DT=CPRace.DT,WW=CPRace.WW,R=CPRace.R,LEN=CPRace.DEFLEN,SC=500/WW,CY0=500;
-var COLORS=['#ff4d6d','#ffd23f','#3ddc97','#4cc9f0','#b388ff','#ff9f1c','#e8e8e8','#ff6ec7'];
+var COLORS=['#ff3b5c','#ffc61a','#22d98b','#2ea8ff','#9b6bff','#ff7a1a','#f2f4f8','#ff5fc4'];
 var NOTES=[262,294,330,392,440,523,587,659];
 var DEFNAMES=CPRace.DEFNAMES;
 var TXT={
@@ -333,7 +348,7 @@ function startLive(){
     b.addEventListener('click',function(){var u=curU();if(pick>=0||u>=LOCK||!cur.names)return;doPick(i);});btnBox.appendChild(b);btns.push(b);})(i);}
   function nowT(){return Date.now()/1000+skew-EPOCH;}
   function curU(){var T=nowT();return T-Math.floor(T/CYC)*CYC;}
-  function doPick(i){pick=i;track('pick',{name:cur.names[i]});if(serverMode)CPChat.pick(i);paintBtns();}
+  function doPick(i){pick=i;if(window.Sound8)window.Sound8.play('bet');track('pick',{name:cur.names[i]});if(serverMode)CPChat.pick(i);paintBtns();}
   function paintBtns(){
     var u=curU();
     for(var i=0;i<8;i++){var b=btns[i];b.textContent=cur.names?cur.names[i]:'…';b.disabled=!cur.names||u>=LOCK||pick>=0;
@@ -349,7 +364,7 @@ function startLive(){
     if(!cur.names)return;
     var simSeed=cur.simSeed!=null?cur.simSeed:(cur.n*131+1);
     var pr=prepare({names:cur.names,simSeed:simSeed,seed:cur.n,skin:skin,tstart:TSTART,beat:BEAT,swear:'bleep',url:'coinplay.com',len:C.DEFLEN,live:true,warp:true});
-    scene.pick=pick;scene.provisional=!!provisional&&cur.simSeed==null;scene.noPanel=compact;
+    scene.pick=pick;scene.provisional=!!provisional&&cur.simSeed==null;scene.noPanel=compact;load3D();
   }
   function newCycle(n){
     cur={n:n};pick=-1;confirmed=false;scene=scene&&scene.live?scene:scene;
@@ -372,7 +387,7 @@ function startLive(){
     else if(d.t==='err'&&d.code==='late'&&!confirmed){pick=-1;if(scene)scene.pick=-1;paintBtns();}
     else if(d.t==='picked'&&d.name&&cur.names){confirmed=true;var ix=cur.names.indexOf(d.name);if(ix>=0){pick=ix;if(scene)scene.pick=pick;paintBtns();}}
   }
-  var RES=null;
+  var RES=null,frameN=0;
   if(window.CPChat)CPChat.init({room:'race:en',lang:'en',ph:'Type a racer name to bet, or add a new one…',onEvent:track,
     onSkew:function(ms){skew=ms/1000;},
     onState:function(s){serverMode=!!(s.on);if(!serverMode)scoreEl.textContent='';},
@@ -380,6 +395,27 @@ function startLive(){
     onPick:function(d){if(cur.names&&d>=1&&d<=8&&pick<0){pick=d-1;if(scene)scene.pick=pick;paintBtns();}},
     onResult:function(d){RES=d;RES.n=cur.n;statusEl.textContent=d.win?'You called it, +'+d.pts+' pts':'Missed. Winner: '+d.outcome;track('result',{win:d.win,pts:d.pts});},
     onMe:function(d){hs.textContent='★ '+d.pts+(d.rank?' · #'+d.rank:'');scoreEl.textContent='★ '+d.pts+' · '+d.w+'/'+d.n+(d.streak>1?' · 🔥'+d.streak:'')+(d.rank?' · #'+d.rank:'');}});
+  /* ---- 3D ---- */
+  var r3=null,cv2=cv,slowN=0,okN=0,lastF=0,wantDpr=Math.min(window.devicePixelRatio||1,2);
+  function use3D(){if(r3||!window.R3)return;r3=window.R3.eng;var c=window.R3.cv;cv2.replaceWith(c);cv=c;document.body.classList.add('gl');layout();if(scene)load3D();
+    c.addEventListener('click',function(e){var b=c.getBoundingClientRect(),i=r3.pick((e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height);if(i>=0&&pick<0&&cur.names&&curU()<LOCK)doPick(i);});}
+  function drop3D(){r3=null;window.R3=null;cv.replaceWith(cv2);cv=cv2;document.body.classList.remove('gl');layout();}
+  function load3D(){if(!r3||!scene||!scene.live)return;try{r3.load({names:scene.names,pers:scene.pers,deg:scene.deg,simSeed:scene.simSeed,seed:scene.seed,len:scene.len,speech:scene.speech});}catch(e){console.warn('3d',e);drop3D();}}
+  function size3D(){var b=cv.getBoundingClientRect(),w=Math.round(b.width*wantDpr),h=Math.round(b.height*wantDpr);if(w>8&&h>8&&(Math.abs(cv.width-w)>2||Math.abs(cv.height-h)>2)){cv.width=w;cv.height=h;}}
+  window.addEventListener('r3ready',use3D);use3D();
+  /* ---- звук: включается кнопкой (браузеры не дают играть без нажатия) ---- */
+  var snd=document.getElementById('snd'),lastRt=-1,lastSec=-1,wonN=-1,hitAt=0;
+  function placeSnd(){var b=cv.getBoundingClientRect();snd.style.top=Math.round(b.top+8)+'px';snd.style.left=Math.round(b.right-snd.offsetWidth-8)+'px';var o=!!(window.Sound8&&window.Sound8.on);if(snd._o===o)return;snd._o=o;snd.setAttribute('aria-label',o?'Turn sound off':'Turn sound on');
+    snd.innerHTML='<svg viewBox="0 0 20 20" width="20" height="20" fill="currentColor"><path d="M2 7h4l5-4v14l-5-4H2z"/>'+(o?'<path d="M13 6h2v8h-2zM16 4h2v12h-2z"/>':'<path d="M13 7l1.4-1.4L16 7.200l1.600-1.600L19 7l-1.600 1.600L19 10.200l-1.400 1.400L16 10l-1.600 1.600L13 10.200l1.600-1.600z"/>')+'</svg>';}
+  snd.addEventListener('click',function(){if(!window.Sound8)return;window.Sound8.set(!window.Sound8.on).then(placeSnd);track('sound_'+(window.Sound8.on?'on':'off'));});
+  document.addEventListener('visibilitychange',function(){if(window.Sound8&&window.Sound8.on)window.Sound8.track('');});
+  function sounds(u,rt,fin){var s=window.Sound8;if(!s||!s.on||document.hidden){lastRt=rt;return;}
+    if(u<LOCK){s.track('lobby');}else if(rt<=0){s.track('');var c=Math.ceil(-rt);if(c!==lastSec&&c>=1&&c<=3){s.play('tick');}lastSec=c;}
+    else if(rt<scene.tf-(scene.warp?0.8:0)){if(lastRt<=0&&rt<1)s.play('go');s.track(rt>scene.tf-6.5?'fast':'race');}
+    else{s.track('');if(rt<scene.tf){var q=Math.floor((fin-(u-(START-TSTART)))*6);if(q!==lastSec){lastSec=q;s.play('tick',.8);}}else if(wonN!==cur.n&&rt<scene.tf+1){wonN=cur.n;s.play('win');}}
+    if(rt>0&&lastRt>=0&&rt>lastRt&&rt-lastRt<.5&&r3){var S=r3.scene,i,e;for(i=0;i<S.ev3.length;i++){e=S.ev3[i];if(e.t>lastRt&&e.t<=rt&&e.t<scene.tf&&s.EVENT[e.k])s.play(s.EVENT[e.k],e.k==='stab'?1.2:.85);}
+      for(i=0;i<S.ev.length;i++){e=S.ev[i];if(e.t>rt)break;if(e.t>lastRt&&e.t<scene.tf&&performance.now()-hitAt>55){hitAt=performance.now();s.play(e.mag>170?'bump':'hit'+e.id%3,Math.min(1,.3+e.mag/550));}}}
+    lastRt=rt;}
   layout();
   var firstAt=Date.now();
   (function frame(){
@@ -396,12 +432,19 @@ function startLive(){
       else ui={l1:'Winner: '+scene.names[scene.win],c1:COLORS[scene.win],l2:'Next race in '+Math.max(0,Math.ceil(CYC-u))+'s'};
       scene.ui=ui;scene.pick=pick;scene.noPanel=compact;
       if(scene.provisional&&u>=LOCK&&serverMode)ui.l1='Locking…';
-      draw(Math.min(tt,fin+2.2));
+      var vt_=Math.min(tt,fin+2.2),rt_=rtOf(vt_),now_=performance.now()/1000,dt_=Math.min(.1,now_-(lastF||now_));
+      if(r3){size3D();var cd=u>=LOCK?Math.ceil(-rt_):0,left=-rt_;
+        var okd=false;try{okd=r3.draw({rt:rt_,t:now_%3600,dt:dt_,phase:rt_<=0?(u>=LOCK&&cd<=3?'count':'lobby'):'run',count:cd,countP:cd-left,pick:pick,hud:compact?'bare':'live',title:ui.l1.toUpperCase(),title2:ui.l2,titleCol:ui.c1,fin:!!scene.warp&&rt_>scene.warp.a&&rt_<scene.tf});}catch(e){console.warn('3d',e);}
+        scene.hdr={l1:ui.l1,l2:ui.l2||'',c1:ui.c1||'#fff'};sim=r3.scene.sim;
+        if(!okd)drop3D();
+        else if(lastF&&now_-lastF<.5){if(now_-lastF>.03)slowN++;else okN++;if(slowN+okN>=90&&q.get('hq')!=='1'){if(slowN>45){if(wantDpr>1.25)wantDpr=Math.max(1,wantDpr-.5);else if(!r3.lower()&&wantDpr>.6)wantDpr=Math.max(.6,wantDpr-.2);}slowN=okN=0;}}
+      }else draw(vt_);
+      lastF=now_;sounds(u,rt_,fin);if((frameN=(frameN||0)+1)%20===1)placeSnd();
       if(compact&&scene.hdr){h1.textContent=scene.hdr.l1;h1.style.color=scene.hdr.c1;h2.textContent=(u>=START+fin&&RES&&RES.n===cur.n)?(RES.win?'You called it, +'+RES.pts+' pts':'Missed. Winner: '+RES.outcome):(scene.hdr.l2||'');}
       if(sim)for(var bi=0;bi<8;bi++)btns[bi].classList.toggle('dead',sim.t>0.2&&!!sim.ms[bi].dead);
       if(u<LOCK&&btns[0].disabled&&pick<0&&cur.names)paintBtns();
       if(u>=LOCK&&!btns[0].disabled)paintBtns();
-    }else{cv.getContext('2d').fillStyle='#000';}
+    }else if(!r3){cv.getContext('2d').fillStyle='#000';}
     requestAnimationFrame(frame);
   })();
 }

@@ -12,6 +12,7 @@
 // Чат анонимный: ник выдаёт сервер по случайному токену из браузера. IP в памяти хранится только
 // в виде соленого хэша (для лимитов и мутов), в журнал ничего не пишется. История и муты живут в памяти:
 // после перезапуска они сбрасываются.
+import { gzipSync } from 'node:zlib';
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -324,6 +325,7 @@ function raceFinish(r) {
     broadcastGame('race', { t: 'lb', game: 'race', top: standing.race.top });
   }
   raceBroadcast(raceEndMsg(r));
+  pastRaces.unshift({ n: r.n, names: r.names, simSeed: r.plan.simSeed, len: RACE.LEN, win: r.names[r.plan.win], tf: +r.plan.tf.toFixed(2) }); if (pastRaces.length > 60) pastRaces.length = 60;
 }
 function acceptRacePick(ws, idx) {
   if (!race || race.locked || (Date.now() - EN.EPOCH * 1000) / 1000 - race.n * RACE.CYC >= RACE.LOCK) return 'late';
@@ -430,8 +432,13 @@ function onReport(ws, id) {
 const FILES = {
   '/': 'play.html', '/play.html': 'play.html', '/rekt.html': 'rekt.html', '/chart.html': 'chart.html',
   '/index.html': 'index.html', '/chat.js': 'chat.js', '/engine.js': 'engine.js', '/race.html': 'race.html', '/racecore.js': 'racecore.js', '/racevis.js': 'racevis.js',
+  '/race3d.js': 'race3d.js', '/sound8.js': 'sound8.js', '/vendor/three.module.min.js': 'vendor/three.module.min.js', '/vendor/RoomEnvironment.js': 'vendor/RoomEnvironment.js',
+  '/fonts/Montserrat-ExtraBold.ttf': 'fonts/Montserrat-ExtraBold.ttf', '/fonts/Anton-Regular.ttf': 'fonts/Anton-Regular.ttf',
 };
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.ttf': 'font/ttf' };
+const gzCache = new Map();   // сжатые файлы: three.js весит 690 КБ, по сети уходит около 170
+function gz(file, data) { const c = gzCache.get(file); if (c && c.src.length === data.length && c.src.equals(data)) return c.out; const out = gzipSync(data, { level: 9 }); gzCache.set(file, { src: data, out }); return out; }
+const pastRaces = [];        // последние завершённые гонки: из них нарезаются ролики (record3d.mjs --from)
 const adminHits = new Map();
 function clientIp(req) {
   if (TRUST_PROXY) {
@@ -483,11 +490,12 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(404, baseHeaders); return res.end('not found');
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405, baseHeaders); return res.end(); }
+    if (url.pathname === '/race/last.json') { res.writeHead(200, { ...baseHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify(pastRaces)); }
     const file = FILES[url.pathname];
     if (!file) { res.writeHead(404, baseHeaders); return res.end('not found'); }
-    const data = await readFile(join(ROOT, file));
-    res.writeHead(200, { ...baseHeaders, 'Content-Type': TYPES[file.slice(file.lastIndexOf('.'))], 'Cache-Control': 'no-cache' });
-    res.end(req.method === 'HEAD' ? undefined : data);
+    const data = await readFile(join(ROOT, file)), zip = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+    res.writeHead(200, { ...baseHeaders, 'Content-Type': TYPES[file.slice(file.lastIndexOf('.'))], 'Cache-Control': /^\/(vendor|fonts)\//.test(url.pathname) ? 'public, max-age=604800' : 'no-cache', ...(zip ? { 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' } : {}) });
+    res.end(req.method === 'HEAD' ? undefined : zip ? gz(file, data) : data);
   } catch (e) {
     res.writeHead(400, baseHeaders); res.end('bad request');
   }
