@@ -1,3 +1,4 @@
+import {theme} from './worlds.js';
 import {initCity,city,bend} from './city.js';
 /* Coinplay Race 3D: один движок и для живой гонки на сайте, и для записи роликов. Физика и результат: racecore.js.
    createRace3D({canvas, quality}) -> {load(cfg), draw(state), pick(x, y), quality()}; картинка целиком зависит от (cfg, state), поэтому запись повторяет эфир. */
@@ -96,7 +97,7 @@ function chevrons(col, bg) { return tex(256, 128, (c, w, h) => { c.fillStyle = b
 const _ax = new THREE.Vector3(), _dq = new THREE.Quaternion(), V = new THREE.Vector3(), M4 = new THREE.Matrix4(), Q0 = new THREE.Quaternion(), P3 = new THREE.Vector3(), S3 = new THREE.Vector3(), CC = new THREE.Color(), EU = new THREE.Euler();
 const FX = { stab: 1, warp: 1, oops: 1 };
 
-export async function createRace3D({ canvas, quality = 2 }) {
+export async function createRace3D({ canvas, quality = 2, archive=false }) {
   if(threaded){
     const font=new FontFace('Hud','url('+new URL('fonts/Montserrat-ExtraBold.ttf',import.meta.url)+')');
     self.fonts.add(await font.load());
@@ -105,7 +106,7 @@ export async function createRace3D({ canvas, quality = 2 }) {
   const Q = { lvl: quality, shadow: quality > 1 ? 1536 : 1024 };
   const ren = new THREE.WebGLRenderer({ ...(threaded?{canvas:surface()}:{}), antialias: !threaded||quality>1, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   ren.shadowMap.enabled = true; ren.shadowMap.type = THREE.PCFShadowMap; ren.toneMapping = THREE.NeutralToneMapping; ren.toneMappingExposure = 1.06;
-  const shops=await initCity();
+  const shops=await initCity(archive);
   let envTex=null;
   if(!threaded){
     const {RoomEnvironment}=await import('./vendor/RoomEnvironment.js');
@@ -114,12 +115,13 @@ export async function createRace3D({ canvas, quality = 2 }) {
   }
   const cam = new THREE.PerspectiveCamera(34, 1, 10, 2500);
   let S = null, W = 0, H = 0, lost = false, old = null; ren.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
-  function buildScene(tr, pal, LEN) {
+  function buildScene(tr, pal, LEN, world) {
     const sc = new THREE.Scene(); sc.background = new THREE.Color('#597197'); sc.fog = new THREE.Fog('#597197', 490, 1270); sc.environment = envTex; sc.environmentIntensity = .48;
     const key = new THREE.DirectionalLight('#fff4e6', 1.45); key.castShadow = true; key.shadow.mapSize.set(Q.shadow, Q.shadow); key.shadow.bias = -.0006; key.shadow.normalBias = 1;
     Object.assign(key.shadow.camera, { left: -150, right: 150, top: 260, bottom: -260, near: 50, far: 900 }); sc.add(key, key.target);
     const rim = new THREE.DirectionalLight('#8dcfff', 2.2); sc.add(rim, rim.target);
-    const renderCity=city(sc,LEN,shops,tex,glow,std,h01);
+    const renderCity=city(sc,LEN,shops,tex,glow,std,h01,world);
+    if(world){rim.color.set(world.rim);key.intensity=[1,2,6].includes(world.i)?1.9:1.55;}
 
     const o = { renderCity,sc, key, rim, sl: [], pegs: [], ports: [], belts: [], knives: [], pal };
     const beam = std({ color: '#ff7224', roughness: .25, metalness: .2, emissive: '#ff4300', emissiveIntensity: .07 });
@@ -174,7 +176,9 @@ export async function createRace3D({ canvas, quality = 2 }) {
     S.runner=full.ms.filter(m=>m.fin!==null&&m.id!==a.win).sort((a,b)=>a.fin-b.fin)[0];
     S.stabs = full.ev3.filter((e) => e.k === 'stab' && e.t < a.tf + 1); S.fxEv = full.ev3.filter((e) => FX[e.k]);
     const sp = cfg.speech || [], keep = []; let last = -9; for (const x of sp) { const pri = S.stabs.some((s) => Math.abs(s.t - x.t) < .2); if (x.text.length < 22 && x.t - last > (pri ? .5 : 1.7) && x.t < a.tf - .9) { keep.push(x); last = x.t; } } S.speech = keep;
-    S.o = buildScene(full.tr, S.pal, LEN); const ac = accFor(cfg.names); S.mb = cfg.names.map((n, i) => { const m = marble(i, cfg.pers[i], ac[i]);let sh=new THREE.Mesh(new THREE.PlaneGeometry(42,42),new THREE.MeshBasicMaterial({map:tex(128,128,c=>{let f=c.createRadialGradient(64,64,0,64,64,64);f.addColorStop(0,'#000');f.addColorStop(.46,'#000a');f.addColorStop(1,'#0000');c.fillStyle=f;c.fillRect(0,0,128,128)}),transparent:true,depthWrite:false}));sh.rotation.x=-Math.PI/2;sh.position.y=-12.3;m.gr.add(sh); S.o.sc.add(m.gr); return m; }); S.cy = null; fresh();
+    S.location=archive?'Tokyo Night':C.locations.includes(cfg.location)?cfg.location:C.locationOf(cfg.seed);
+    const world=theme(S.location);
+    S.o = buildScene(full.tr, S.pal, LEN,world); const ac = accFor(cfg.names); S.mb = cfg.names.map((n, i) => { const m = marble(i, cfg.pers[i], ac[i]);let sh=new THREE.Mesh(new THREE.PlaneGeometry(42,42),new THREE.MeshBasicMaterial({map:tex(128,128,c=>{let f=c.createRadialGradient(64,64,0,64,64,64);f.addColorStop(0,'#000');f.addColorStop(.46,'#000a');f.addColorStop(1,'#0000');c.fillStyle=f;c.fillRect(0,0,128,128)}),transparent:true,depthWrite:false}));sh.rotation.x=-Math.PI/2;sh.position.y=-12.3;m.gr.add(sh); S.o.sc.add(m.gr); return m; }); S.cy = null; fresh();
     return S;
   }
   const proj = (x, y, z) => { V.set(x+bend(z), y, z).project(cam); return [(V.x + 1) / 2 * W, (1 - V.y) / 2 * H]; };
@@ -211,7 +215,7 @@ export async function createRace3D({ canvas, quality = 2 }) {
     S.cy+=cl((targetY-S.cy)*(1-Math.exp(-9*dt)),-115*dt,370*dt);
     S.aim=(S.aim??0)+(tx*focus*.9-(S.aim??0))*(1-Math.exp(-8*dt));
     let cy=S.cy+end*(Math.min(S.LEN+40,ly-8)-S.cy),cx=S.aim*(1-end)+end*X(sim.ms[S.win].x)*.74;
-    const low=.5+.5*Math.cos(t*1.14),d=1.19-.5*focus-.58*end;
+    const low=.5+.5*Math.cos(t*1.14),d=1.19-.5*focus-.58*end+(archive?0:.18*(1-end)*(1-focus));
     const shift=cl(pos[lead][0]*.37,-29,29);
     S.pan=(S.pan||0)+(shift-(S.pan||0))*(1-Math.exp(-4.5*dt));
     cx+=S.pan*(1-focus)*(1-end);
@@ -274,7 +278,7 @@ export async function createRace3D({ canvas, quality = 2 }) {
     cam.updateMatrixWorld(); const clip=st.hud==='clip', elapsed=clip?t:rt, total=clip?st.finish:S.tf;
     const windowAt=(start,len)=>sm((elapsed-start)/.24)*sm((start+len-elapsed)/.28);
     const marks=[windowAt(clip?3.2:1.7,1.9)];
-    O.renderCity(ren,cam,cy,marks,Q.lvl);ren.render(O.sc, cam); if (old) { dispose(old); old = null; }
+    O.renderCity(ren,cam,cy,marks,Q.lvl,t);ren.render(O.sc, cam); if (old) { dispose(old); old = null; }
 
     // композит
     g.setTransform(u, 0, 0, u, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.drawImage(ren.domElement, 0, 0, W, H);

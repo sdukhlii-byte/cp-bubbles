@@ -25,7 +25,7 @@ function replay(r){
  C.setLen(r.len);
  const a=C.analyze(r.simSeed,r.names.map(n=>C.persOf(n)==='degen'));
  if(expected&&expected!==r.names[a.win]||r.tf!=null&&Math.abs(a.tf-r.tf)>.011)throw Error('Replay mismatch '+seed);
- return {seed,names:r.names,len:r.len,simSeed:r.simSeed,id:'live'+seed,expected:r.names[a.win],score:a.kc*3+a.lc+(a.gap<.16?4:0)};
+ return {seed,location:r.location||r.scene||'Tokyo Night',names:r.names,len:r.len,simSeed:r.simSeed,id:'live'+seed,expected:r.names[a.win],score:a.kc*3+a.lc+(a.gap<.16?4:0)};
 }
 async function jobs(){
  if(from){
@@ -44,14 +44,14 @@ async function jobs(){
  return [replay(JSON.parse(fs.readFileSync(args.replay||path.join(root,'replay148313.json'),'utf8')))];
 }
 const types={'.html':'text/html','.js':'text/javascript','.png':'image/png','.ttf':'font/ttf'};
-const allowed=new Set(['tokyo.html','racecore.js','tokyo3d.js','city.js','tokyo.png','vendor/three.module.min.js','vendor/RoomEnvironment.js','fonts/Anton-Regular.ttf','fonts/Montserrat-ExtraBold.ttf']);
+const allowed=new Set(['tokyo.html','racecore.js','tokyo3d.js','city.js','worlds.js','worlds.png','tokyo.png','vendor/three.module.min.js','vendor/RoomEnvironment.js','fonts/Anton-Regular.ttf','fonts/Montserrat-ExtraBold.ttf']);
 async function record(job,browser,url){
  const page=await browser.newPage(),base=path.join(out,'race_'+job.id);
  const work=fs.mkdtempSync(path.join(out,'.work-'));
  let encoder;
  try{
  page.on('pageerror',err=>console.error(err.message));
- await page.goto(url);await page.waitForFunction(()=>window.__ready);
+ await page.goto(url+(job.location==='Tokyo Night'?'?archive=1':''));await page.waitForFunction(()=>window.__ready);
  const info=await page.evaluate(o=>window.setup(o),{...job,pal:'ember',max:Number(args.max)||undefined});
  if(job.expected&&job.expected!==info.winner)throw Error('WebGL replay winner mismatch');
  const {events,...summary}=info;
@@ -79,7 +79,7 @@ async function record(job,browser,url){
  const tmp=path.join(work,'race');
  const music=mix(info,video,tmp,tracks,work);
  for(const suffix of ['silent',...music.map(t=>t.id)])fs.renameSync(tmp+'_'+suffix+'.mp4',base+'_'+suffix+'.mp4');
- fs.writeFileSync(tmp+'.json',JSON.stringify({...info,scene:'Tokyo Night',music,fps,frames:N},null,2));
+ fs.writeFileSync(tmp+'.json',JSON.stringify({...info,scene:info.location,music,fps,frames:N},null,2));
  fs.renameSync(tmp+'.json',base+'.json');
  console.log('Saved',base);
  }finally{
@@ -91,7 +91,7 @@ async function record(job,browser,url){
 async function batch(list){
  if(!list.length){console.log('No finished races yet');return}
  const srv=http.createServer((q,r)=>{
- const name=q.url.slice(1);
+ const name=q.url.slice(1).split('?')[0];
  if(!allowed.has(name)){r.writeHead(404);return r.end()}
  r.setHeader('content-type',types[path.extname(name)]);fs.createReadStream(path.join(root,name)).pipe(r)
  }).listen(0,'127.0.0.1');

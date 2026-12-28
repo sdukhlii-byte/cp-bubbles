@@ -1,11 +1,11 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta name="race-build" content="tokyo-minute-v6">
+<meta name="race-build" content="world-tour-v7">
 <meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https: wss:; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="data:,">
-<title>Tokyo Night · Coinplay Racing</title>
+<title>Coinplay Racing · World Tour</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>
   @font-face{font-family:Hud;src:url(fonts/Montserrat-ExtraBold.ttf);font-display:swap}
@@ -63,7 +63,7 @@
   #btns button.dead{text-decoration:line-through;opacity:.35}
   .loading3d canvas{visibility:hidden}
   #boot{display:none}
-  .loading3d #boot{display:flex;position:fixed;left:var(--bx,0);top:var(--by,0);width:var(--bw,100vw);height:var(--bh,100dvh);border-radius:16px;align-items:center;justify-content:center;flex-direction:column;background:linear-gradient(#05081799,#070b19dc),url(tokyo.png) center/cover,#0d132a;z-index:10;pointer-events:none;color:white;font:italic 900 32px system-ui;letter-spacing:-1px}
+  .loading3d #boot{display:flex;position:fixed;left:var(--bx,0);top:var(--by,0);width:var(--bw,100vw);height:var(--bh,100dvh);border-radius:16px;align-items:center;justify-content:center;flex-direction:column;background:linear-gradient(#05081799,#070b19dc),#0d132a;z-index:10;pointer-events:none;color:white;font:italic 900 32px system-ui;letter-spacing:-1px}
   #boot small{margin-top:12px;color:#c2d6ee;font:600 14px system-ui;letter-spacing:0}
   #boot:after{content:'';margin-top:20px;background:#caff38;width:130px;height:3px;animation:pulse 1s ease-in-out infinite alternate}
   @keyframes pulse{from{transform:scaleX(.22);opacity:.5}}
@@ -73,7 +73,7 @@
 </style>
 </head>
 <body>
-<div id="boot" role="status">TOKYO NIGHT<small>Loading race…</small><button id="retry" type="button">Retry 3D</button></div>
+<div id="boot" role="status">WORLD TOUR<small>Loading race…</small><button id="retry" type="button">Retry 3D</button></div>
 <button id="chtog" type="button"></button>
 <div id="app">
   <div id="hdr"><div class="l"><b id="h1"></b><i id="h2"></i></div><div class="r"><span id="hs"></span></div></div>
@@ -454,7 +454,7 @@ function startLive(){
   }
   function applyRound(r){
     if(cur.n!==r.n)return;
-    cur.names=r.names;cur.simSeed=null;cur.fb=false;C.setLen(r.len||C.DEFLEN);LEN=r.len||C.DEFLEN;
+    cur.location=r.location;cur.names=r.names;cur.simSeed=null;cur.fb=false;C.setLen(r.len||C.DEFLEN);LEN=r.len||C.DEFLEN;
     if(rounds['l'+r.n]){cur.simSeed=rounds['l'+r.n].simSeed;buildScene();}
     else if(curU()<LOCK)buildScene(true);
     else setTimeout(()=>{if(cur.n===r.n&&cur.simSeed==null)buildScene(true)},350);
@@ -506,7 +506,7 @@ function startLive(){
     const w=C.warpOf(d,true);
     scene.win=d.win;scene.tf=d.tf;scene.warp=w;scene.pfin=w.pfin;
   });
-  function load3D(){if(!r3||!scene||!scene.live)return;try{r3.load({names:scene.names,pers:scene.pers,deg:scene.deg,simSeed:scene.simSeed,seed:scene.seed,len:scene.len,pal:"ember",speech:scene.speech,provisional:scene.provisional});}catch(e){console.warn('3d',e);drop3D();}}
+  function load3D(){if(!r3||!scene||!scene.live)return;try{r3.load({names:scene.names,pers:scene.pers,deg:scene.deg,simSeed:scene.simSeed,seed:scene.seed,len:scene.len,location:cur.location||C.locationOf(cur.n),pal:"ember",speech:scene.speech,provisional:scene.provisional});}catch(e){console.warn('3d',e);drop3D();}}
   function size3D(){var b=cv.getBoundingClientRect(),w=Math.round(b.width*wantDpr),h=Math.round(b.height*wantDpr);if(r3.threaded){const scale=Math.min(1,Math.sqrt((r3.level===0?135000:q.get("hq")==="1"?1200000:420000)/Math.max(1,w*h)));r3.w=Math.max(16,Math.round(w*scale));r3.h=Math.max(16,Math.round(h*scale));return}if(w>8&&h>8&&(Math.abs(cv.width-w)>2||Math.abs(cv.height-h)>2)){cv.width=w;cv.height=h;}}
   window.addEventListener('r3ready',use3D);use3D();
   layout();
@@ -537,7 +537,7 @@ function startLive(){
     if(scene&&scene.live){
       var ui,tt=u-(START-TSTART),fin=TSTART+vtOf(scene.tf);
       var secs=Math.max(0,Math.ceil(LOCK-u));
-      if(u<LOCK)ui={l1:pick>=0?'Your bet: '+cur.names[pick]:'Pick a racer',l2:'Bets close in '+secs+'s'};
+      if(u<LOCK)ui={l1:pick>=0?'Your bet: '+cur.names[pick]:'Pick a racer',l2:(cur.location||C.locationOf(cur.n))+' · '+secs+'s'};
       else if(u<START)ui={l1:pick>=0?'Your bet: '+cur.names[pick]:'Bets closed',l2:'Start in '+Math.ceil(START-u)+'s'};
       else if(tt<fin)ui={l1:pick>=0?'Your bet: '+cur.names[pick]:'Race on',l2:''};
       else ui={l1:'Winner: '+scene.names[scene.win],c1:COLORS[scene.win],l2:'Next start in '+Math.ceil(CYC-u+START)+'s'};
@@ -553,7 +553,7 @@ function startLive(){
         if(r3&&!r3.threaded)document.body.classList.remove('loading3d');
       }
       if(!compact&&r3){
-        const status=u<LOCK?ui.l1+' · '+secs+'s':u<START?ui.l2:tt>=fin?
+        const status=u<LOCK?(cur.location||C.locationOf(cur.n))+' · '+ui.l1+' · '+secs+'s':u<START?ui.l2:tt>=fin?
           (RES?.n===cur.n?(RES.win?'+'+RES.pts+' pts':RES.outcome)+' · ':'')+'Next start in '+Math.ceil(CYC-u+START)+'s':'';
         if(statusEl.textContent!==status)statusEl.textContent=status;
       }

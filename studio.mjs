@@ -17,7 +17,7 @@ const tracks=playlist('all',0).map(t=>t.id);
 function history(){
  return fs.readdirSync(out).filter(f=>/^race_live\d+\.json$/.test(f)).map(f=>{
  const stem=f.slice(0,-5),m=JSON.parse(fs.readFileSync(path.join(out,f)));
- return {n:m.seed,win:m.winner,duration:m.duration,files:ids.filter(id=>fs.existsSync(path.join(out,stem+'_'+id+'.mp4'))),time:fs.statSync(path.join(out,f)).mtimeMs}
+ return {n:m.seed,location:m.location||m.scene||'Tokyo Night',win:m.winner,duration:m.duration,files:ids.filter(id=>fs.existsSync(path.join(out,stem+'_'+id+'.mp4'))),time:fs.statSync(path.join(out,f)).mtimeMs}
  }).sort((a,b)=>b.time-a.time)
 }
 function render(n,mode){
@@ -55,11 +55,22 @@ async function refresh(){
  }).sort((a,b)=>b.score-a.score);
  if(lastError.startsWith('Нет соединения'))lastError='';
  if(automatic&&!active&&Date.now()>=next){
- const done=new Set(history().map(v=>v.n)),best=races.find(x=>!done.has(x.n));
+ const recent=history(),done=new Set(recent.map(v=>v.n));
+ const candidates=races.filter(x=>!done.has(x.n));
+ const last=recent.slice(0,3).map(v=>v.location);
+ const best=candidates.find(x=>!last.includes(x.location))||candidates[0];
  if(best){next=Date.now()+every*1000;render(best.n,music)}
  }
  }catch(e){lastError='Нет соединения с игрой или ошибка записи. '+e.message}
  finally{refreshing=false}
+}
+// Resume an existing recording schedule only on explicit request.
+if(process.env.STUDIO_RESUME_SECONDS){
+ every=Math.min(86400,Math.max(60,Number(process.env.STUDIO_RESUME_SECONDS)||300));
+ const recent=history()[0];
+ next=(recent?.time||Date.now())+every*1000;
+ cursor=tracks.length?(tracks.indexOf(recent?.files[0])+1)%tracks.length:0;
+ automatic=true;
 }
 setInterval(refresh,8000);refresh();
 const server=http.createServer((req,res)=>{
@@ -97,4 +108,4 @@ const server=http.createServer((req,res)=>{
  send(404,{})
  }catch(e){send(400,{error:e.message})}
 });
-server.listen(port,'127.0.0.1',()=>console.log('Tokyo Night Studio http://'+host));
+server.listen(port,'127.0.0.1',()=>console.log('World Tour Studio http://'+host));

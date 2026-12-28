@@ -1,14 +1,16 @@
+import {landscape,pavement} from './worlds.js';
 import * as T from './vendor/three.module.min.js';
 const center={value:0};
 export const bend=(z)=>{let d=z-center.value;return 70*(Math.sin(z*.0047)-Math.sin(center.value*.0047)-.0047*d*Math.cos(center.value*.0047))};
-export async function initCity(){
+export async function initCity(archive=false){
+ const src=archive?"tokyo.png":"worlds.png";
  let map;
  if(typeof document==='undefined'){
-   const response=await fetch('tokyo.png');
-   if(!response.ok)throw Error('Tokyo texture '+response.status);
+   const response=await fetch(src);
+   if(!response.ok)throw Error('Track texture '+response.status);
    const bmp=await createImageBitmap(await response.blob(),{imageOrientation:'flipY'});
    map=new T.Texture(bmp);map.flipY=false;map.needsUpdate=true;
- }else map=await new T.TextureLoader().loadAsync('tokyo.png');
+ }else map=await new T.TextureLoader().loadAsync(src);
  map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
  T.ShaderChunk.project_vertex=`
  vec4 mvPosition=vec4(transformed,1.);
@@ -25,10 +27,13 @@ export async function initCity(){
  gl_Position=projectionMatrix*mvPosition;`;
  return map;
 }
-export function city(sc,LEN,map,tex,glow,std,rand){
+export function city(sc,LEN,map,tex,glow,std,rand,theme){
  const box=new T.BoxGeometry(),metal=std({color:0xb8bec6,roughness:.24,metalness:.75}),dark=std({color:0x202533,roughness:.3,metalness:.5}),hot=glow('#fff2cf'),cold=glow('#a3eaff');
  const batches=new Map();
  function B(m,x,y,z,w,h,d,angle=0){if(!batches.has(m))batches.set(m,[]);const a=new T.Object3D();a.position.set(x,y,z);a.scale.set(w,h,d);a.rotation.z=angle;a.updateMatrix();batches.get(m).push(a.matrix)}
+ let animate;
+ if(theme)animate=landscape(sc,theme,map,rand);
+ else {
  const face=new T.MeshBasicMaterial({map,toneMapped:false,side:T.DoubleSide});
  const plane=(mat,x,y,z,w,h,ang=0)=>{let a=new T.Mesh(new T.PlaneGeometry(w,h,Math.ceil(w/20),Math.ceil(h/40)),mat);a.position.set(x,y,z);a.rotation.y=ang;sc.add(a);return a};
  const red=std({color:'#e83323'}),white=std({color:'#fffcee'}),amber=glow('#ff982d');
@@ -50,6 +55,7 @@ export function city(sc,LEN,map,tex,glow,std,rand){
  B(metal,120*s,46,z,2.4,92,2.4);B(metal,109*s,92,z,24,2,3);
  B(dark,96*s,92,z,12,3,8);B(hot,96*s,90,z,11,1.5,7);
  B(dark,120*s,6,z,6,12,6);
+ }
  }
  }
  }
@@ -75,6 +81,7 @@ export function city(sc,LEN,map,tex,glow,std,rand){
  const wet=std({roughness:.39,metalness:.18,color:'#515366'});
  const road=new T.Mesh(new T.PlaneGeometry(200,4600,1,460),wet);road.position.z=1200;road.rotation.x=-Math.PI/2;road.receiveShadow=true;sc.add(road);
  const size={value:new T.Vector2()};
+ wet.customProgramCacheKey=()=>String(theme?.i??-1);
  wet.onBeforeCompile=shader=>{
  Object.assign(shader.uniforms,{reflection:{value:target.texture},grit:{value:noise},res:size});
  shader.fragmentShader='uniform sampler2D reflection,grit;uniform vec2 res;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
@@ -91,12 +98,14 @@ export function city(sc,LEN,map,tex,glow,std,rand){
  float streak=pow(max(0.,cos(p.x*19.+q.x*.2)),18.);
  outgoingLight=outgoingLight*(1.+n*.94)*.53+refl*(.092+.07*n)+vec3(.06,.033,.016)*streak*(.7+n);
  outgoingLight+=pow(max(0.,r.x+r.z-.09),12.)*vec3(1.,.84,.6);
+ ${theme?pavement(theme.i):''}
  #include <opaque_fragment>`);
  };
- wet.map=noise;wet.color.set('#9195ab');
+ wet.map=noise;wet.color.set(theme?.road||'#9195ab');
  sc.add(new T.HemisphereLight(0xfff8ff,0x9394c9,typeof document==="undefined"?1.3:.45));
  const hook=m=>{if(!m||m.userData.bent)return;m.userData.bent=true;let old=m.onBeforeCompile;m.onBeforeCompile=function(shader,ren){old.call(this,shader,ren);shader.uniforms.uCenter=center;shader.vertexShader='#define IS_TOKYO 1\n uniform float uCenter;\n'+shader.vertexShader}};
- const render=(ren,cam,cy,phase,level)=>{
+ const render=(ren,cam,cy,phase,level,t)=>{
+ animate?.(cy,t);
  center.value=cy;sc.traverse(a=>{if(a.material)hook(a.material);if(a.castShadow&&a.isMesh&&!a.customDepthMaterial){a.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking});hook(a.customDepthMaterial)}});
  signs.forEach((a,i)=>{
    const alpha=phase[i];

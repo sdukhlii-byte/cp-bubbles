@@ -271,6 +271,8 @@ function plan(seed,names,o){var st=planIter(seed,names,o);while(!st.done)st.next
 function warpOf(a,live){var gg=a.gap,L=live?0.9:1.0,f=live?(gg<0.2?0.45:gg<0.45?0.5:0.6):(gg<0.2?0.3:gg<0.45?0.38:0.5);return {a:Math.max(0.5,a.tf-0.8),L:L,f:f,pfin:gg<0.45,extra:L/f-L};}
 // Separate the new 60-second series from existing archived race numbers.
 var liveClock=Object.freeze({CYC:60,LOCK:24,START:27,offset:50000*60});
-g.CPRace={liveClock:liveClock,warpOf:warpOf,DEFLEN:DEFLEN,setLen:setLen,getLen:getLen,WW:WW,R:R,DT:DT,DEFNAMES:DEFNAMES,mulberry32:mulberry32,clamp:clamp,tri:tri,slx:slx,buildTrack:buildTrack,newSim:newSim,advance:advance,analyze:analyze,
+var locations=Object.freeze(['Miami Sunset','Alpine Run','Red Canyon','Kyoto Sakura','Coral Reef','Neon Reactor','Santorini','Lava Falls','Jungle Ruins','Saturn Orbit']);
+function locationOf(n){return locations[((n%10)+10)%10];}
+g.CPRace={locations:locations,locationOf:locationOf,liveClock:liveClock,warpOf:warpOf,DEFLEN:DEFLEN,setLen:setLen,getLen:getLen,WW:WW,R:R,DT:DT,DEFNAMES:DEFNAMES,mulberry32:mulberry32,clamp:clamp,tri:tri,slx:slx,buildTrack:buildTrack,newSim:newSim,advance:advance,analyze:analyze,
   PERS:PERS,persOf:persOf,censor:censor,speechList:speechList,planIter:planIter,plan:plan};
 })(typeof globalThis!=='undefined'?globalThis:this);

@@ -280,7 +280,7 @@ function raceRoster(n, words) {
   for (const w of pool) if (names.length < 8 && !names.includes(w)) names.push(w);
   return names;
 }
-function raceMsg(r) { return { t: 'round', n: r.n, names: r.names, startMs: raceEpochMs + r.n * RACE.CYC * 1000, cyc: RACE.CYC, lock: RACE.LOCK, start: RACE.START, len: RACE.LEN, champ: r.champ }; }
+function raceMsg(r) { return { t: 'round', n: r.n, location: RC.locationOf(r.n), names: r.names, startMs: raceEpochMs + r.n * RACE.CYC * 1000, cyc: RACE.CYC, lock: RACE.LOCK, start: RACE.START, len: RACE.LEN, champ: r.champ }; }
 function raceLockMsg(r) { return { t: 'rlock', n: r.n, simSeed: r.plan.simSeed, len: RACE.LEN }; }
 function raceEndMsg(r) { return { t: 'rend', n: r.n, win: r.names[r.plan.win], tf: r.plan.tf }; }
 function raceBroadcast(obj) { broadcastGame('race', obj); }
@@ -325,7 +325,7 @@ function raceFinish(r) {
     broadcastGame('race', { t: 'lb', game: 'race', top: standing.race.top });
   }
   raceBroadcast(raceEndMsg(r));
-  pastRaces.unshift({ n: r.n, names: r.names, simSeed: r.plan.simSeed, len: RACE.LEN, win: r.names[r.plan.win], tf: +r.plan.tf.toFixed(2) }); if (pastRaces.length > 60) pastRaces.length = 60;
+  pastRaces.unshift({ n: r.n, location:RC.locationOf(r.n), names: r.names, simSeed: r.plan.simSeed, len: RACE.LEN, win: r.names[r.plan.win], tf: +r.plan.tf.toFixed(2) }); if (pastRaces.length > 60) pastRaces.length = 60;
 }
 function acceptRacePick(ws, idx) {
   if (!race || race.locked || (Date.now() - raceEpochMs) / 1000 - race.n * RACE.CYC >= RACE.LOCK) return 'late';
@@ -432,7 +432,7 @@ function onReport(ws, id) {
 const FILES = {
   '/': 'play.html', '/play.html': 'play.html', '/rekt.html': 'rekt.html', '/chart.html': 'chart.html',
   '/index.html': 'index.html', '/chat.js': 'chat.js', '/engine.js': 'engine.js', '/race.html': 'race.html', '/racecore.js': 'racecore.js', '/racevis.js': 'racevis.js',
-  '/race-worker.js':'race-worker.js','/tokyo3d.js':'tokyo3d.js','/city.js':'city.js','/tokyo.png':'tokyo.png','/race3d.js': 'race3d.js', '/sound8.js': 'sound8.js', '/vendor/three.module.min.js': 'vendor/three.module.min.js', '/vendor/RoomEnvironment.js': 'vendor/RoomEnvironment.js',
+  '/worlds.png':'worlds.png','/worlds.js':'worlds.js','/race-worker.js':'race-worker.js','/tokyo3d.js':'tokyo3d.js','/city.js':'city.js','/tokyo.png':'tokyo.png','/race3d.js': 'race3d.js', '/sound8.js': 'sound8.js', '/vendor/three.module.min.js': 'vendor/three.module.min.js', '/vendor/RoomEnvironment.js': 'vendor/RoomEnvironment.js',
   '/fonts/Montserrat-ExtraBold.ttf': 'fonts/Montserrat-ExtraBold.ttf', '/fonts/Anton-Regular.ttf': 'fonts/Anton-Regular.ttf',
 };
 const TYPES = { '.png':'image/png', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.ttf': 'font/ttf' };
@@ -493,7 +493,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/race/last.json') { res.writeHead(200, { ...baseHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); return res.end(JSON.stringify(pastRaces)); }
     const file = FILES[url.pathname];
     if (!file) { res.writeHead(404, baseHeaders); return res.end('not found'); }
-    const data = await readFile(join(ROOT, file)), zip = file !== 'tokyo.png' && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+    const data = await readFile(join(ROOT, file)), zip = !file.endsWith('.png') && /\bgzip\b/.test(req.headers['accept-encoding'] || '');
     res.writeHead(200, { ...baseHeaders, 'Content-Type': TYPES[file.slice(file.lastIndexOf('.'))], 'Cache-Control': /^\/(vendor|fonts)\//.test(url.pathname) ? 'public, max-age=604800' : 'no-cache', ...(zip ? { 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' } : {}) });
     res.end(req.method === 'HEAD' ? undefined : zip ? gz(file, data) : data);
   } catch (e) {

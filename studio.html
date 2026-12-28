@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Tokyo Night · Студия</title>
+<title>World Tour · Студия</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0d0e13;color:#fafbff;font:15px -apple-system,system-ui,sans-serif;color-scheme:dark}
 main{width:min(1020px,94%);margin:0 auto 60px}header,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
@@ -19,11 +19,11 @@ video{width:100%;height:min(68vh,648px);display:block;object-fit:contain;backgro
 @media(max-width:720px){section{grid-template-columns:100%;gap:16px}header{height:62px;margin-bottom:20px}video{height:57vh}footer{flex-wrap:wrap}header b{font-size:10px}header a{font-size:13px}}
 </style>
 <main><header><b>COINPLAY　/　СТУДИЯ</b><a id="game" target="_blank" rel="noopener">Открыть гонку ↗</a></header>
-<section><div><h1>Tokyo Night</h1><p>Вертикальные ролики из прошедших гонок<br>1080 × 1920　·　30 кадров/с</p>
-<label for="source">Источник гонок</label><select id="source"><option value="local">На этом Mac</option><option value="live">Публичный сервер</option></select><label for="race">Гонка</label><select id="race"></select><p id="note"></p>
+<section><div><h1>World Tour</h1><p>Вертикальные ролики из прошедших гонок<br>1080 × 1920　·　30 кадров/с</p>
+<label for="source">Источник гонок</label><select id="source"><option value="local">На этом Mac</option><option value="live">Публичный сервер</option></select><label for="location">Локация для ручной записи</label><select id="location"><option value="">Все локации</option></select><label for="race">Гонка</label><select id="race"></select><p id="note"></p>
 <label for="music">Саундтрек</label><select id="music"><option value="rotate">Чередовать треки</option><option value="all">Все треки отдельными файлами</option><option value="off">Без звука</option></select>
 <button id="go">Создать ролик</button><div id="status" role="status"></div>
-<div id="autoBox"><b>Автоматическая запись</b><p>После каждого рендера студия ждёт выбранный интервал и ищет самый зрелищный заезд без ролика среди последних 60.</p>
+<div id="autoBox"><b>Автоматическая запись</b><p>После каждого рендера студия ждёт выбранный интервал и ищет самый зрелищный заезд без ролика среди последних 60. Автозапись использует все локации.</p>
 <div class="row"><select aria-label="Интервал" id="every"><option value="300">5 минут</option><option value="900">15 минут</option><option value="3600">1 час</option><option value="21600">6 часов</option></select><button id="auto">Включить</button></div><p><small>MP4 сохраняются в out3d. Публикация отключена.</small></p></div></div>
 <div><video id="v" controls playsinline loop preload="auto"></video><div id="versions"></div><a id="save" download></a></div></section>
 <div id="history"></div></main>
@@ -41,13 +41,22 @@ function note(){
  $('note').textContent=r?r.leads+' смен лидера · Выбыли '+r.kills+' из 8':state.source==='local'?'Исходный тестовый заезд · BNB':'Ожидание результатов';
 }
 $('race').onchange=note;
+$('location').onchange=()=>sync();
 async function sync(){
  const r=await fetch('/state');state=await r.json();const s=state;
  $('game').href=s.game;
  if(!started){s.tracks.forEach(x=>$('music').add(new Option(x+' · '+names[x],x)));$('music').value=s.music;$('every').value=s.every}
  const selected=$('race').value;
- const options=s.races.map((x,i)=>new Option((i?'':'★ ' )+'№'+x.n+'  ·  '+x.win.toUpperCase()+'  ·  '+x.tf+' с',x.n));
- if(s.source==="local")options.push(new Option('Демо №148313 · BNB',148313));
+ const selectedPlace=$('location').value;
+ const places=[...new Set(s.races.map(x=>x.location||'Tokyo Night'))].sort();
+ if(s.source==='local'&&!places.includes('Tokyo Night'))places.push('Tokyo Night');
+ if(document.activeElement!==$('location')){
+   $('location').replaceChildren(new Option('Все локации',''),...places.map(v=>new Option(v,v)));
+   $('location').value=places.includes(selectedPlace)?selectedPlace:'';
+ }
+ const place=$('location').value;
+ const options=s.races.filter(x=>!place||(x.location||'Tokyo Night')===place).map((x,i)=>new Option((i?'':'★ ' )+'№'+x.n+' · '+(x.location||'Tokyo Night')+' · '+x.win.toUpperCase()+'  ·  '+x.tf+' с',x.n));
+ if(s.source==="local"&&(!place||place==="Tokyo Night"))options.push(new Option('Демо №148313 · BNB',148313));
  if(!started||document.activeElement!==$('race')){$('race').replaceChildren(...options);if(started&&options.some(x=>x.value===selected))$('race').value=selected}
  note();started=true;
  $('status').textContent=s.lastError||(s.active?'Запись №'+s.active.n+' · '+s.active.percent+'%':s.automatic?'Ожидание следующего заезда':s.races.length?'Готово к записи':'Ждём первую гонку.');
@@ -59,7 +68,7 @@ async function sync(){
  if(!first)$('save').textContent='Здесь появится готовый ролик';
  $('history').replaceChildren(...s.history.map(row=>{
  const el=document.createElement('footer'),title=document.createElement('b'),btn=document.createElement('button');
- title.textContent='№'+row.n+' · '+row.win.toUpperCase();btn.textContent='Смотреть';btn.onclick=()=>{choose(row,row.files[0],0,true);$('v').scrollIntoView({block:'center',behavior:'smooth'})};
+ title.textContent='№'+row.n+' · '+(row.location?row.location+' · ':'')+row.win.toUpperCase();btn.textContent='Смотреть';btn.onclick=()=>{choose(row,row.files[0],0,true);$('v').scrollIntoView({block:'center',behavior:'smooth'})};
  el.append(title,row.duration.toFixed(1)+' с · '+row.files.join(' / '),btn);return el
  }))
 }
