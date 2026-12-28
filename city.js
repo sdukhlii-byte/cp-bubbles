@@ -1,8 +1,15 @@
-import * as T from 'three';
+import * as T from './vendor/three.module.min.js';
 const center={value:0};
 export const bend=(z)=>{let d=z-center.value;return 70*(Math.sin(z*.0047)-Math.sin(center.value*.0047)-.0047*d*Math.cos(center.value*.0047))};
 export async function initCity(){
- const map=await new T.TextureLoader().loadAsync('tokyo.png');map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
+ let map;
+ if(typeof document==='undefined'){
+   const response=await fetch('tokyo.png');
+   if(!response.ok)throw Error('Tokyo texture '+response.status);
+   const bmp=await createImageBitmap(await response.blob(),{imageOrientation:'flipY'});
+   map=new T.Texture(bmp);map.flipY=false;map.needsUpdate=true;
+ }else map=await new T.TextureLoader().loadAsync('tokyo.png');
+ map.colorSpace=T.SRGBColorSpace;map.anisotropy=8;
  T.ShaderChunk.project_vertex=`
  vec4 mvPosition=vec4(transformed,1.);
  #ifdef USE_INSTANCING
@@ -63,7 +70,8 @@ export function city(sc,LEN,map,tex,glow,std,rand){
  }
  for(const [m,arr] of batches){let a=new T.InstancedMesh(box,m,arr.length);arr.forEach((v,i)=>a.setMatrixAt(i,v));a.frustumCulled=false;sc.add(a)}
  const target=new T.WebGLRenderTarget(540,960),mirror=new T.PerspectiveCamera();
- const noise=tex(1024,1024,(c,w,h)=>{let p=c.createImageData(w,h);for(let i=0;i<w*h;i++){p.data.set([rand(i,1)*255,rand(i,1)*255,rand(i,1)*255,255],i*4)}c.putImageData(p,0,0)},true);
+ const dim=typeof document==="undefined"?256:1024;
+ const noise=tex(dim,dim,(c,w,h)=>{let p=c.createImageData(w,h);for(let i=0;i<w*h;i++){const j=i*4;p.data[j]=p.data[j+1]=p.data[j+2]=rand(i,1)*255;p.data[j+3]=255}c.putImageData(p,0,0)},true);
  const wet=std({roughness:.39,metalness:.18,color:'#515366'});
  const road=new T.Mesh(new T.PlaneGeometry(200,4600,1,460),wet);road.position.z=1200;road.rotation.x=-Math.PI/2;road.receiveShadow=true;sc.add(road);
  const size={value:new T.Vector2()};
@@ -86,7 +94,7 @@ export function city(sc,LEN,map,tex,glow,std,rand){
  #include <opaque_fragment>`);
  };
  wet.map=noise;wet.color.set('#9195ab');
- sc.add(new T.HemisphereLight(0xfff8ff,0x9394c9,.45));
+ sc.add(new T.HemisphereLight(0xfff8ff,0x9394c9,typeof document==="undefined"?1.3:.45));
  const hook=m=>{if(!m||m.userData.bent)return;m.userData.bent=true;let old=m.onBeforeCompile;m.onBeforeCompile=function(shader,ren){old.call(this,shader,ren);shader.uniforms.uCenter=center;shader.vertexShader='#define IS_TOKYO 1\n uniform float uCenter;\n'+shader.vertexShader}};
  const render=(ren,cam,cy,phase,level)=>{
  center.value=cy;sc.traverse(a=>{if(a.material)hook(a.material);if(a.castShadow&&a.isMesh&&!a.customDepthMaterial){a.customDepthMaterial=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking});hook(a.customDepthMaterial)}});

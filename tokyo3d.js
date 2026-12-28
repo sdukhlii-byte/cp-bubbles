@@ -1,10 +1,11 @@
 import {initCity,city,bend} from './city.js';
 /* Coinplay Race 3D: один движок и для живой гонки на сайте, и для записи роликов. Физика и результат: racecore.js.
    createRace3D({canvas, quality}) -> {load(cfg), draw(state), pick(x, y), quality()}; картинка целиком зависит от (cfg, state), поэтому запись повторяет эфир. */
-import * as THREE from 'three';
-import { RoomEnvironment } from './vendor/RoomEnvironment.js';
+import * as THREE from './vendor/three.module.min.js';
+const threaded=typeof document==='undefined';
+const surface=()=>threaded?new OffscreenCanvas(1,1):document.createElement('canvas');
 
-const C = window.CPRace, WW = C.WW, R = C.R, DT = C.DT;
+const C = globalThis.CPRace, WW = C.WW, R = C.R, DT = C.DT;
 export const COL = ['#ff3b5c', '#ffc61a', '#22d98b', '#2ea8ff', '#9b6bff', '#ff7a1a', '#f2f4f8', '#ff5fc4'];
 export const PAL = [   // локации: цвета, узор пола, реквизит за бортами
   { id: 'violet', bg: '#0b0418', floor: '#1a0b33', a: '#c969ff', b: '#ffe145', pat: 'chev', prop: 'box', grid: .2 },
@@ -21,7 +22,7 @@ export const palOf = (n) => PAL[((n * 7) % PAL.length + PAL.length) % PAL.length
 const h01 = (a, b) => { let x = Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263); x = Math.imul(x ^ (x >>> 13), 1274126177); x ^= x >>> 16; return (x >>> 0) / 4294967296; };
 const cl = (x, a, b) => x < a ? a : x > b ? b : x, sm = (x) => { x = cl(x, 0, 1); return x * x * (3 - 2 * x); };
 const X = (x) => x - WW / 2;
-function tex(w, h, fn, rep) { const c = document.createElement('canvas'); c.width = w; c.height = h; fn(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }
+function tex(w, h, fn, rep) { const c = surface(); c.width = w; c.height = h; fn(c.getContext('2d'), w, h); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }
 const std = (o) => new THREE.MeshStandardMaterial(Object.assign({ roughness: 0.4, metalness: 0.1 }, o));
 const glow = (c, op = 1) => new THREE.MeshBasicMaterial({ color: c, transparent: op < 1, opacity: op, toneMapped: false });
 function capsule(len, r, mat) { const m = new THREE.Mesh(new THREE.CapsuleGeometry(r, len, 6, 14), mat); m.castShadow = true; return m; }
@@ -96,12 +97,21 @@ const _ax = new THREE.Vector3(), _dq = new THREE.Quaternion(), V = new THREE.Vec
 const FX = { stab: 1, warp: 1, oops: 1 };
 
 export async function createRace3D({ canvas, quality = 2 }) {
-  await Promise.all([document.fonts.load('40px Hud'), document.fonts.load('40px Big')]);
-  const g = canvas.getContext('2d'), small = document.createElement('canvas'), sg = small.getContext('2d'), canBlur = 'filter' in sg;
+  if(threaded){
+    const font=new FontFace('Hud','url('+new URL('fonts/Montserrat-ExtraBold.ttf',import.meta.url)+')');
+    self.fonts.add(await font.load());
+  }else await Promise.all([document.fonts.load('40px Hud'), document.fonts.load('40px Big')]);
+  const g = canvas.getContext('2d'), small = surface(), sg = small.getContext('2d'), canBlur = 'filter' in sg;
   const Q = { lvl: quality, shadow: quality > 1 ? 1536 : 1024 };
-  const ren = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
+  const ren = new THREE.WebGLRenderer({ ...(threaded?{canvas:surface()}:{}), antialias: !threaded||quality>1, preserveDrawingBuffer: false, powerPreference: 'high-performance' });
   ren.shadowMap.enabled = true; ren.shadowMap.type = THREE.PCFShadowMap; ren.toneMapping = THREE.NeutralToneMapping; ren.toneMappingExposure = 1.06;
-  const shops=await initCity(); const envTex = new THREE.PMREMGenerator(ren).fromScene(new RoomEnvironment(), 0.03).texture;
+  const shops=await initCity();
+  let envTex=null;
+  if(!threaded){
+    const {RoomEnvironment}=await import('./vendor/RoomEnvironment.js');
+    const gen=new THREE.PMREMGenerator(ren);
+    envTex=gen.fromScene(new RoomEnvironment(),.03).texture;gen.dispose();
+  }
   const cam = new THREE.PerspectiveCamera(34, 1, 10, 2500);
   let S = null, W = 0, H = 0, lost = false, old = null; ren.domElement.addEventListener('webglcontextlost', (e) => { e.preventDefault(); lost = true; });
   function buildScene(tr, pal, LEN) {
@@ -157,7 +167,7 @@ export async function createRace3D({ canvas, quality = 2 }) {
 
   /* cfg: {names, pers, deg, simSeed, seed, len, pal?, speech?} */
   function load(cfg) {
-    const LEN = cfg.len; C.setLen(LEN); const a = C.analyze(cfg.simSeed, cfg.deg), full = C.newSim(cfg.simSeed, cfg.deg); C.advance(full, a.tf + 2.4);
+    const LEN = cfg.len; C.setLen(LEN); const a = cfg.provisional?{win:0,tf:26,gap:1}:C.analyze(cfg.simSeed, cfg.deg), full = C.newSim(cfg.simSeed, cfg.deg); if(!cfg.provisional)C.advance(full, a.tf + 2.4);
     if(old){dispose(old);old=null} if (S) old = S.o;
     S = { ...cfg, LEN, win: a.win, tf: a.tf, gap: a.gap, ev: full.ev, ev3: full.ev3, ev2: full.ev2, full, pal: PAL.find((p) => p.id === cfg.pal) || palOf(cfg.seed) };
     S.falls=full.ev3.filter(e=>e.k==='pit'&&e.t<a.tf);
@@ -325,5 +335,5 @@ export async function createRace3D({ canvas, quality = 2 }) {
   /* номер шарика под точкой (доли холста 0..1) */
   function pickAt(fx, fy) { if (!S) return -1; let b = -1, bd = 95; S.mb.forEach((m, i) => { if (!m.gr.visible) return; const [px, py] = proj(m.gr.position.x, R, m.gr.position.z), d = Math.hypot(px - fx * W, py - fy * H); if (d < bd) { bd = d; b = i; } }); return b; }
   function lower() { if (Q.lvl === 0) return false; Q.lvl--; if (Q.lvl === 0) { ren.shadowMap.type = THREE.BasicShadowMap; Q.shadow = 512; if (S) { S.o.key.shadow.mapSize.set(512, 512); if (S.o.key.shadow.map) { S.o.key.shadow.map.dispose(); S.o.key.shadow.map = null; } } } return true; }
-  return { load, draw, pick: pickAt, lower, get scene() { return S; }, get level() { return Q.lvl; }, get lost() { return lost; }, info: () => ren.info.render };
+  return { load, draw, targets:()=>S.mb.map(m=>{const p=m.gr.position;return proj(p.x,R,p.z)}), pick: pickAt, lower, get scene() { return S; }, get level() { return Q.lvl; }, get lost() { return lost; }, info: () => ren.info.render };
 }

@@ -1,9 +1,10 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta name="race-build" content="tokyo-pits-v3">
+<meta name="race-build" content="tokyo-worker-v5">
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https: wss:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; worker-src 'self'; script-src 'self' 'unsafe-inline' https://www.googletagmanager.com; style-src 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self'; connect-src 'self' https: wss:; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="data:,">
 <title>Tokyo Night · Coinplay Racing</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <style>
@@ -60,9 +61,18 @@
   #score{font-size:14px;opacity:.7}
   #site{color:#f5b83d;font-weight:600;text-decoration:none;font-size:12px;opacity:.5}
   #btns button.dead{text-decoration:line-through;opacity:.35}
+  .loading3d canvas{visibility:hidden}
+  #boot{display:none}
+  .loading3d #boot{display:flex;position:fixed;left:var(--bx,0);top:var(--by,0);width:var(--bw,100vw);height:var(--bh,100dvh);border-radius:16px;align-items:center;justify-content:center;flex-direction:column;background:linear-gradient(#05081799,#070b19dc),url(tokyo.png) center/cover,#0d132a;z-index:10;pointer-events:none;color:white;font:italic 900 32px system-ui;letter-spacing:-1px}
+  #boot small{margin-top:12px;color:#c2d6ee;font:600 14px system-ui;letter-spacing:0}
+  #boot:after{content:'';margin-top:20px;background:#caff38;width:130px;height:3px;animation:pulse 1s ease-in-out infinite alternate}
+  @keyframes pulse{from{transform:scaleX(.22);opacity:.5}}
+  #retry{display:none;position:fixed;left:8px;top:8px;z-index:24;background:#10151c;border:1px solid #ffc72f;padding:6px 12px;color:white;border-radius:20px;cursor:pointer}
+  .lite #retry{display:block}
 </style>
 </head>
 <body>
+<div id="boot" role="status">TOKYO NIGHT<small>Loading race…</small></div><button id="retry" onclick="location.reload()">2D · Retry 3D</button>
 <button id="chtog" type="button"></button>
 <div id="app">
   <div id="hdr"><div class="l"><b id="h1"></b><i id="h2"></i></div><div class="r"><span id="hs"></span></div></div>
@@ -76,10 +86,69 @@
 </div>
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 <script type="module">
-/* 3D загружается отдельно: если WebGL нет или что-то не загрузилось, страница продолжает играть в старой 2D-картинке */
-if(new URLSearchParams(location.search).get('mode')!=='record'){
-  if(new URLSearchParams(location.search).get('gl')!=='0')try{var m=await import(new URLSearchParams(location.search).get('scene')==='classic'?'./race3d.js':'./tokyo3d.js'),c=document.createElement('canvas');c.id='c3';
-    window.R3={eng:await m.createRace3D({canvas:c,quality:matchMedia('(pointer:coarse)').matches&&!/[?&]hq=1/.test(location.search)?1:2}),cv:c};window.dispatchEvent(new Event('r3ready'));}catch(e){console.warn('3d',e);}
+const params=new URLSearchParams(location.search);
+const high=params.get('hq')==='1';
+function threadedEngine(cv){
+  return new Promise((resolve,reject)=>{
+    const worker=new Worker('./race-worker.js',{type:'module'});
+    let busy=false,pending,points=[],id=0,scene,level=high?2:1,ready=false,timeout;
+    const stop=()=>{clearTimeout(timeout);worker.terminate()};
+    function fail(error){
+      stop();
+      if(ready)window.dispatchEvent(new CustomEvent('r3failed',{detail:error}));
+      else reject(error);
+    }
+    const guard=()=>{timeout=setTimeout(()=>{
+      if(document.hidden)guard();else fail(Error('3D timeout'));
+    },30000)};
+    const eng={
+      threaded:true,stop,info:()=>({width:eng.w,height:eng.h,level}),get scene(){return scene},get level(){return level},
+      load(cfg){
+        id++;pending=cfg;points=[];
+        scene={...cfg,sim:{t:0,ms:cfg.names.map(()=>({dead:0}))}};
+      },
+      draw(frame){
+        if(busy)return true;
+        busy=true;guard();
+        worker.postMessage({id,frame,cfg:pending,w:eng.w||360,h:eng.h||540});
+        pending=null;
+        return true;
+      },
+      pick(fx,fy){
+        let best=-1,dist=95;
+        points.forEach(([x,y],i)=>{
+          const d=Math.hypot(x-fx*1080,y-fy*1080*eng.h/eng.w);
+          if(d<dist){dist=d;best=i}
+        });return best;
+      }
+    };
+    worker.onerror=e=>fail(Error(e.message));
+    worker.onmessage=({data:d})=>{
+      if(d.type==='failed')return fail(Error(d.error));
+      if(d.type==='ready'){clearTimeout(timeout);ready=true;resolve(eng);return}
+      if(d.type==='timing'){
+        if(id===d.id)window.dispatchEvent(new CustomEvent('r3timing',{detail:d}));
+        return;
+      }
+      clearTimeout(timeout);busy=false;
+      if(d.id!==id)return;
+      level=d.level;points=d.points||[];
+      scene.firstFrame=true;scene.sim.t=d.t;d.dead.forEach((v,i)=>scene.sim.ms[i].dead=v);
+      document.body.classList.remove('loading3d');
+    };
+    const off=cv.transferControlToOffscreen();
+    guard();worker.postMessage({canvas:off,quality:level},[off]);
+  });
+}
+if(params.get('mode')!=='record'&&params.get('gl')!=='0'){
+  try{
+    const classic=params.get('scene')==='classic';
+    const c=document.createElement('canvas');c.id='c3';
+    const eng=!classic&&c.transferControlToOffscreen&&window.Worker
+      ?await threadedEngine(c)
+      :await (await import(classic?'./race3d.js':'./tokyo3d.js')).createRace3D({canvas:c,quality:high?2:1});
+    window.R3={eng,cv:c};window.dispatchEvent(new Event('r3ready'));
+  }catch(e){window.dispatchEvent(new CustomEvent('r3failed',{detail:e}))}
 }
 </script>
 <script src="engine.js"></script>
@@ -270,12 +339,13 @@ function draw(t){
 function prepare(cfg){
   var names=cfg.names,pers=names.map(function(n){return persOf(n);}),deg=pers.map(function(p){return p==='degen';});
   C.setLen(cfg.len);LEN=cfg.len;
-  var a=analyze(cfg.simSeed,deg),swear=cfg.swear||'bleep',tstart=cfg.tstart,beat=cfg.beat;
+  var a=cfg.defer?{tf:26,win:0,gap:1}:analyze(cfg.simSeed,deg),swear=cfg.swear||'bleep',tstart=cfg.tstart,beat=cfg.beat;
   var th=themeByName(cfg.skin)||RV.themeOf(cfg.seed|0);
   scene={theme:th,chars:RV.charsFor(names,cfg.seed|0),swear:swear,speech:[],pers:pers,deg:deg,seed:cfg.seed|0,simSeed:cfg.simSeed,skin:th.id,lang:'en',names:names,win:a.win,tf:a.tf,beat:beat,tstart:tstart,len:cfg.len,
     url:(cfg.url&&BRAND_RE.test(String(cfg.url)))?String(cfg.url):'coinplay.com',pick:-1,live:!!cfg.live};
   if(cfg.warp){var wp=C.warpOf(a,!!cfg.live);scene.warp={a:wp.a,L:wp.L,f:wp.f};scene.pfin=wp.pfin;}
   sim=null;
+  if(cfg.live)return {a:a,ev:[],pers:pers};
   var s2=newSim(cfg.simSeed,deg);advance(s2,a.tf+0.2);
   var tEnd=a.tf+0.2,e,i;
   scene.speech=speechList(s2.ev2.filter(function(x){return x.t<=tEnd;}),s2.ev3.filter(function(x){return x.t<=tEnd;}),swear,names,tEnd);
@@ -318,6 +388,8 @@ window.__ready=true;
 function startLive(){
   document.body.classList.add('live');
   var q=new URLSearchParams(location.search),EPOCH=CPEngine.EPOCH,CYC=40,LOCK=7,START=10,TSTART=4,BEAT=1;
+  var loading=q.get('gl')!=='0'&&q.get('scene')!=='classic';
+  document.body.classList.toggle('loading3d',loading);
   var statusEl=document.getElementById('status'),scoreEl=document.getElementById('score'),btnBox=document.getElementById('btns'),siteEl=document.getElementById('site');
   function clean(x){return String(x||'').replace(/[^A-Za-z0-9_-]/g,'_').slice(0,64);}
   var src=clean(q.get('src')||'organic').slice(0,50),sp=src.split('_');
@@ -356,17 +428,17 @@ function startLive(){
   function fallbackPlan(n){   /* сервера нет: считаем свою гонку из имён по умолчанию, очки не ведутся */
     var names=pickNames({},mulberry32(n^0x51ed27)),it=C.planIter(n,names,{tmin:21,tmax:26,max:40});
     cur.names=names;cur.fb=true;C.setLen(C.DEFLEN);LEN=C.DEFLEN;
-    (function step(){if(cur.n!==n||cur.simSeed)return;it.next();if(it.done){cur.simSeed=it.best.simSeed;buildScene();}else setTimeout(step,0);})();
+    (function step(){if(cur.n!==n||!cur.fb||cur.simSeed)return;it.next();if(it.done){cur.simSeed=it.best.simSeed;buildScene();}else setTimeout(step,0);})();
     buildScene(true);
   }
   function buildScene(provisional){
     if(!cur.names)return;
     var simSeed=cur.simSeed!=null?cur.simSeed:(cur.n*131+1);
-    var pr=prepare({names:cur.names,simSeed:simSeed,seed:cur.n,skin:skin,tstart:TSTART,beat:BEAT,swear:'bleep',url:'coinplay.com',len:C.DEFLEN,live:true,warp:true});
+    var pr=prepare({names:cur.names,simSeed:simSeed,seed:cur.n,skin:skin,tstart:TSTART,beat:BEAT,swear:'bleep',url:'coinplay.com',len:C.DEFLEN,live:true,warp:true,defer:loading||!!r3?.threaded});
     scene.pick=pick;scene.provisional=!!provisional&&cur.simSeed==null;scene.noPanel=compact;load3D();
   }
   function newCycle(n){
-    cur={n:n};pick=-1;confirmed=false;scene=scene&&scene.live?scene:scene;
+    cur={n:n};pick=-1;confirmed=false;scene=null;sim=null;
     skin=RV.themeOf(n).id;
     statusEl.textContent='';
     var r=rounds[n];if(r)applyRound(r);
@@ -375,8 +447,9 @@ function startLive(){
   function applyRound(r){
     if(cur.n!==r.n)return;
     cur.names=r.names;cur.simSeed=null;cur.fb=false;C.setLen(r.len||C.DEFLEN);LEN=r.len||C.DEFLEN;
-    buildScene(true);
     if(rounds['l'+r.n]){cur.simSeed=rounds['l'+r.n].simSeed;buildScene();}
+    else if(curU()<LOCK)buildScene(true);
+    else setTimeout(()=>{if(cur.n===r.n&&cur.simSeed==null)buildScene(true)},350);
     paintBtns();
   }
   function onMsg(d){
@@ -395,19 +468,41 @@ function startLive(){
     onResult:function(d){RES=d;RES.n=cur.n;statusEl.textContent=d.win?'You called it, +'+d.pts+' pts':'Missed. Winner: '+d.outcome;track('result',{win:d.win,pts:d.pts});},
     onMe:function(d){hs.textContent='★ '+d.pts+(d.rank?' · #'+d.rank:'');scoreEl.textContent='★ '+d.pts+' · '+d.w+'/'+d.n+(d.streak>1?' · 🔥'+d.streak:'')+(d.rank?' · #'+d.rank:'');}});
   /* ---- 3D ---- */
-  var r3=null,cv2=cv,slowN=0,okN=0,lastF=0,wantDpr=Math.min(window.devicePixelRatio||1,2);
-  function use3D(){if(r3||!window.R3)return;r3=window.R3.eng;var c=window.R3.cv;cv2.replaceWith(c);cv=c;document.body.classList.add('gl');layout();if(scene)load3D();
+  var r3=null,cv2=cv,slowN=0,okN=0,lastF=0,wantDpr=Math.min(window.devicePixelRatio||1,q.get('hq')==='1'?2:1.35);
+  function use3D(){if(r3||!window.R3)return;r3=window.R3.eng;loading=false;var c=window.R3.cv;cv2.replaceWith(c);cv=c;document.body.classList.add('gl');layout();if(scene){if(!r3.threaded)buildScene(scene.provisional);else load3D();}
     c.addEventListener('click',function(e){var b=c.getBoundingClientRect(),i=r3.pick((e.clientX-b.left)/b.width,(e.clientY-b.top)/b.height);if(i>=0&&pick<0&&cur.names&&curU()<LOCK)doPick(i);});}
-  function drop3D(){r3=null;window.R3=null;cv.replaceWith(cv2);cv=cv2;document.body.classList.remove('gl');layout();}
-  function load3D(){if(!r3||!scene||!scene.live)return;try{r3.load({names:scene.names,pers:scene.pers,deg:scene.deg,simSeed:scene.simSeed,seed:scene.seed,len:scene.len,pal:"ember",speech:scene.speech});}catch(e){console.warn('3d',e);drop3D();}}
-  function size3D(){var b=cv.getBoundingClientRect(),w=Math.round(b.width*wantDpr),h=Math.round(b.height*wantDpr);if(w>8&&h>8&&(Math.abs(cv.width-w)>2||Math.abs(cv.height-h)>2)){cv.width=w;cv.height=h;}}
+  function drop3D(){
+    r3?.stop?.();loading=false;r3=null;window.R3=null;
+    if(cv!==cv2)cv.replaceWith(cv2);
+    cv=cv2;document.body.classList.remove('gl','loading3d');document.body.classList.add('lite');
+    layout();if(cur.names)buildScene(cur.simSeed==null);
+  }
+  window.addEventListener('r3failed',e=>{console.warn('3D unavailable',e.detail);drop3D()});
+  window.addEventListener('r3timing',({detail:d})=>{
+    if(!scene)return;
+    const w=C.warpOf(d,true);
+    scene.win=d.win;scene.tf=d.tf;scene.warp=w;scene.pfin=w.pfin;
+  });
+  function load3D(){if(!r3||!scene||!scene.live)return;try{r3.load({names:scene.names,pers:scene.pers,deg:scene.deg,simSeed:scene.simSeed,seed:scene.seed,len:scene.len,pal:"ember",speech:scene.speech,provisional:scene.provisional});}catch(e){console.warn('3d',e);drop3D();}}
+  function size3D(){var b=cv.getBoundingClientRect(),w=Math.round(b.width*wantDpr),h=Math.round(b.height*wantDpr);if(r3.threaded){const scale=Math.min(1,Math.sqrt((r3.level===0?135000:q.get("hq")==="1"?1200000:420000)/Math.max(1,w*h)));r3.w=Math.max(16,Math.round(w*scale));r3.h=Math.max(16,Math.round(h*scale));return}if(w>8&&h>8&&(Math.abs(cv.width-w)>2||Math.abs(cv.height-h)>2)){cv.width=w;cv.height=h;}}
   window.addEventListener('r3ready',use3D);use3D();
   layout();
   var firstAt=Date.now();
+  const boot=document.getElementById('boot');
+  const fitBoot=()=>{
+    if(!document.body.classList.contains('loading3d'))return;
+    const r=cv.getBoundingClientRect();
+    for(const [k,v] of Object.entries({bx:r.x,by:r.y,bw:r.width,bh:r.height}))
+      boot.style.setProperty('--'+k,v+'px');
+  };
+  window.addEventListener('resize',fitBoot);
+  new ResizeObserver(fitBoot).observe(document.getElementById('app'));
   (function frame(){
+    fitBoot();
+    if(document.hidden){requestAnimationFrame(frame);return}
     var T=nowT(),n=Math.floor(T/CYC),u=T-n*CYC;
     if(n!==cur.n){newCycle(n);firstAt=Date.now();}
-    if(!cur.names&&!serverMode&&Date.now()-firstAt>1500)fallbackPlan(n);
+    if(!cur.names&&!serverMode&&Date.now()-firstAt>4500)fallbackPlan(n);
     if(!cur.names&&serverMode&&Date.now()-firstAt>6000)fallbackPlan(n);   /* сервер молчит: не оставляем пустой экран */
     if(scene&&scene.live){
       var ui,tt=u-(START-TSTART),fin=TSTART+vtOf(scene.tf);
@@ -418,14 +513,19 @@ function startLive(){
       else ui={l1:'Winner: '+scene.names[scene.win],c1:COLORS[scene.win],l2:'Next race in '+Math.max(0,Math.ceil(CYC-u))+'s'};
       scene.ui=ui;scene.pick=pick;scene.noPanel=compact;
       if(scene.provisional&&u>=LOCK&&serverMode)ui.l1='Locking…';
-      var vt_=Math.min(tt,fin+2.2),rt_=rtOf(vt_),now_=performance.now()/1000,dt_=Math.min(.1,now_-(lastF||now_));
+      var vt_=scene.provisional?Math.min(tt,TSTART):Math.min(tt,fin+2.2),rt_=rtOf(vt_),now_=performance.now()/1000,dt_=Math.min(.1,now_-(lastF||now_));
       if(r3){size3D();var cd=u>=LOCK?Math.ceil(-rt_):0,left=-rt_;
         var okd=false;try{okd=r3.draw({rt:rt_,t:tt-TSTART,dt:dt_,phase:rt_<=0?(u>=LOCK&&cd<=3?'count':'lobby'):'run',count:cd,countP:cd-left,pick:pick,hud:compact?'bare':'live',title:ui.l1.toUpperCase(),title2:ui.l2,titleCol:ui.c1,fin:!!scene.warp&&rt_>scene.warp.a&&rt_<scene.tf});}catch(e){console.warn('3d',e);}
         scene.hdr={l1:ui.l1,l2:ui.l2||'',c1:ui.c1||'#fff'};sim=r3.scene.sim;
         if(!okd)drop3D();
+        else if(r3.threaded){/* Worker adapts to actual GPU frame time. */}
         else if(lastF&&now_-lastF<.5){if(now_-lastF>.03)slowN++;else okN++;if(slowN+okN>=90&&q.get('hq')!=='1'){if(slowN>45){if(wantDpr>1.25)wantDpr=Math.max(1,wantDpr-.5);else if(!r3.lower()&&wantDpr>.6)wantDpr=Math.max(.6,wantDpr-.2);}slowN=okN=0;}}
-      }else draw(vt_);
-      if(!compact&&r3)statusEl.textContent=u<LOCK?ui.l1+' · '+secs+'s':rt_>=scene.tf&&RES?.n===cur.n?(RES.win?'+'+RES.pts+' pts':RES.outcome):'';
+        if(r3&&!r3.threaded)document.body.classList.remove('loading3d');
+      }else if(!loading)draw(vt_);
+      if(!compact&&r3){
+        const status=u<LOCK?ui.l1+' · '+secs+'s':rt_>=scene.tf&&RES?.n===cur.n?(RES.win?'+'+RES.pts+' pts':RES.outcome):'';
+        if(statusEl.textContent!==status)statusEl.textContent=status;
+      }
       lastF=now_;
       if(compact&&scene.hdr){h1.textContent=scene.hdr.l1;h1.style.color=scene.hdr.c1;h2.textContent=(tt>=fin&&RES&&RES.n===cur.n)?(RES.win?'You called it, +'+RES.pts+' pts':'Missed. Winner: '+RES.outcome):(scene.hdr.l2||'');}
       if(sim)for(var bi=0;bi<8;bi++)btns[bi].classList.toggle('dead',sim.t>0.2&&!!sim.ms[bi].dead);

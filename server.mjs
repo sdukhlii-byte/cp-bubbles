@@ -35,9 +35,8 @@ const DATA_FILE = process.env.DATA_FILE || join(ROOT, 'data', 'scores.json');
 const engineCtx = {};
 vm.runInNewContext(readFileSync(join(ROOT, 'engine.js'), 'utf8'), engineCtx, { timeout: 1000 });
 const EN = engineCtx.CPEngine;
-const raceCtx = {};
-vm.runInNewContext(readFileSync(join(ROOT, 'racecore.js'), 'utf8'), raceCtx, { timeout: 1000 });
-const RC = raceCtx.CPRace;
+import './racecore.js';
+const RC = globalThis.CPRace;
 const RACE = { CYC: 40, LOCK: 7, START: 10, LEN: RC.DEFLEN, TMIN: 21, TMAX: 26, PTS: 7 };   // цикл 40 с: ставки до 7-й секунды, гонка с 10-й
 RC.setLen(RACE.LEN);
 const SCORED = ['chart', 'rekt', 'race'];  // для road очков нет: раунд там конечный и у каждого свой
@@ -432,7 +431,7 @@ function onReport(ws, id) {
 const FILES = {
   '/': 'play.html', '/play.html': 'play.html', '/rekt.html': 'rekt.html', '/chart.html': 'chart.html',
   '/index.html': 'index.html', '/chat.js': 'chat.js', '/engine.js': 'engine.js', '/race.html': 'race.html', '/racecore.js': 'racecore.js', '/racevis.js': 'racevis.js',
-  '/tokyo3d.js':'tokyo3d.js','/city.js':'city.js','/tokyo.png':'tokyo.png','/race3d.js': 'race3d.js', '/sound8.js': 'sound8.js', '/vendor/three.module.min.js': 'vendor/three.module.min.js', '/vendor/RoomEnvironment.js': 'vendor/RoomEnvironment.js',
+  '/race-worker.js':'race-worker.js','/tokyo3d.js':'tokyo3d.js','/city.js':'city.js','/tokyo.png':'tokyo.png','/race3d.js': 'race3d.js', '/sound8.js': 'sound8.js', '/vendor/three.module.min.js': 'vendor/three.module.min.js', '/vendor/RoomEnvironment.js': 'vendor/RoomEnvironment.js',
   '/fonts/Montserrat-ExtraBold.ttf': 'fonts/Montserrat-ExtraBold.ttf', '/fonts/Anton-Regular.ttf': 'fonts/Anton-Regular.ttf',
 };
 const TYPES = { '.png':'image/png', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.ttf': 'font/ttf' };

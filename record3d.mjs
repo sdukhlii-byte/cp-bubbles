@@ -66,7 +66,7 @@ async function record(job,browser,url){
  }
  const tracks=playlist(mode,job.seed),video=path.join(work,'video.mp4');
  const N=Math.round(info.duration*fps);
- encoder=spawn('ffmpeg',['-v','error','-y','-f','image2pipe','-c:v','mjpeg','-framerate',String(fps),'-i','-','-c:v','libx264','-preset','fast','-crf','19','-maxrate','18M','-bufsize','32M','-pix_fmt','yuv420p',video],{stdio:['pipe','inherit','inherit']});
+ encoder=spawn('ffmpeg',['-v','error','-y','-f','image2pipe','-c:v','mjpeg','-framerate',String(fps),'-i','-','-c:v','libx264','-threads','3','-preset','fast','-crf','19','-maxrate','18M','-bufsize','32M','-pix_fmt','yuv420p',video],{stdio:['pipe','inherit','inherit']});
  const closed=once(encoder,'close');closed.catch(()=>{});
  let error;encoder.stdin.on('error',e=>error=e);
  for(let i=0;i<N;i++){
